@@ -1,0 +1,162 @@
+@import "tailwindcss";
+
+@theme {
+  --color-marx-red: #C41E3A;
+  --color-marx-darkred: #8B0000;
+  --color-marx-gold: #D4A843;
+  --color-marx-paper: #F5F0E8;
+  --color-marx-ink: #2C1810;
+  --color-marx-warm: #FDF8F0;
+  --color-marx-dim: #E8DDD0;
+  --font-serif: "Noto Serif SC", Georgia, serif;
+  --font-sans: "Noto Sans SC", system-ui, sans-serif;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: var(--color-marx-warm);
+  color: var(--color-marx-ink);
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 0.3s, color 0.3s;
+}
+
+/* Dark mode */
+html.dark body {
+  background-color: #1a1a2e;
+  color: #d0d0d0;
+}
+
+html.dark .bg-marx-paper {
+  background-color: #222244 !important;
+}
+
+html.dark .bg-marx-warm {
+  background-color: #1a1a2e !important;
+}
+
+html.dark .text-marx-ink {
+  color: #d0d0d0 !important;
+}
+
+html.dark .text-marx-darkred {
+  color: #ff6b7a !important;
+}
+
+html.dark .text-marx-ink\/50,
+html.dark .text-marx-ink\/30 {
+  color: rgba(208, 208, 208, 0.5) !important;
+}
+
+html.dark .bg-marx-warm\/90 {
+  background-color: rgba(26, 26, 46, 0.9) !important;
+}
+
+html.dark .bg-white\/95 {
+  background-color: rgba(34, 34, 68, 0.95) !important;
+}
+
+html.dark .bg-white\/90 {
+  background-color: rgba(34, 34, 68, 0.9) !important;
+}
+
+html.dark .shadow-lg,
+html.dark .shadow-md,
+html.dark .shadow-sm {
+  --tw-shadow-color: rgba(0, 0, 0, 0.4) !important;
+  --tw-shadow: 0 4px 12px var(--tw-shadow-color) !important;
+}
+
+html.dark .border-marx-dim\/30,
+html.dark .border-marx-dim\/50,
+html.dark .border-marx-dim\/20,
+html.dark .border-marx-dim\/15 {
+  border-color: rgba(100, 100, 140, 0.3) !important;
+}
+
+html.dark .reader-content {
+  color: #d0d0d0;
+}
+
+html.dark .reader-content h1,
+html.dark .reader-content h2,
+html.dark .reader-content h3 {
+  color: #ff6b7a;
+}
+
+/* MUI components in dark mode */
+html.dark .MuiDrawer-paper {
+  background-color: #1e1e36 !important;
+  color: #d0d0d0 !important;
+}
+
+html.dark .MuiList-root .MuiListItemButton-root {
+  color: #d0d0d0 !important;
+}
+
+html.dark .MuiList-root .Mui-selected {
+  background-color: rgba(196, 30, 58, 0.15) !important;
+}
+
+html.dark .MuiTypography-root {
+  color: inherit;
+}
+
+html.dark .MuiChip-root {
+  background-color: #2a2a48 !important;
+  color: #d0d0d0 !important;
+}
+
+html.dark .text-marx-ink\/40 {
+  color: rgba(208, 208, 208, 0.4) !important;
+}
+
+::selection {
+  background-color: var(--color-marx-red);
+  color: white;
+}
+
+.reader-content h1,
+.reader-content h2,
+.reader-content h3 {
+  font-family: var(--font-serif);
+  color: var(--color-marx-darkred);
+  margin-top: 1.5em;
+  margin-bottom: 0.5em;
+}
+
+.reader-content p {
+  text-indent: 2em;
+  margin-bottom: 0.8em;
+  line-height: 2;
+}
+
+.reader-content blockquote {
+  border-left: 3px solid var(--color-marx-red);
+  padding-left: 1em;
+  margin: 1em 0;
+  color: var(--color-marx-darkred);
+  font-style: italic;
+}
+
+.reader-content {
+  -webkit-touch-callout: none;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.scrollbar-custom::-webkit-scrollbar {
+  width: 6px;
+}
+.scrollbar-custom::-webkit-scrollbar-track {
+  background: var(--color-marx-dim);
+}
+.scrollbar-custom::-webkit-scrollbar-thumb {
+  background: var(--color-marx-red);
+  border-radius: 3px;
+}
