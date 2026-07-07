@@ -1,10 +1,26 @@
 const GIST_SYNC_KEY = 'marx-gist-sync-config'
 const SYNC_FILENAME = 'marx-reader-data.json'
 
+function migrateLegacyToken(config) {
+  const envToken = import.meta.env?.VITE_GIST_TOKEN
+  if (envToken && config?.token && config.token !== envToken) {
+    return { ...config, token: envToken }
+  }
+  if (envToken && !config?.token) {
+    return { ...config || {}, token: envToken }
+  }
+  return config
+}
+
 function loadConfig() {
   try {
     const raw = localStorage.getItem(GIST_SYNC_KEY)
-    return raw ? JSON.parse(raw) : null
+    const parsed = raw ? JSON.parse(raw) : null
+    const migrated = migrateLegacyToken(parsed)
+    if (migrated !== parsed) {
+      localStorage.setItem(GIST_SYNC_KEY, JSON.stringify(migrated))
+    }
+    return migrated
   } catch {
     return null
   }

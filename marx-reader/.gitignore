@@ -29,3 +29,7 @@ server/data/
 # Temporary files
 .monkeycode-tmp-files/
 manifesto_chapters.json
+
+# Environment variables (contains tokens)
+.env
+.env.local

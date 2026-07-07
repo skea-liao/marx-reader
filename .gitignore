@@ -120,6 +120,9 @@
 **/.cache/
 **/tmp/
 **/temp/
+manifesto_chapters.json
+marx-reader/server/data/
+marx-reader/.monkeycode-tmp-files/
 
 # Dart
 **/.dart_tool/
