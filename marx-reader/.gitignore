@@ -22,3 +22,10 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Server user data
+server/data/
+
+# Temporary files
+.monkeycode-tmp-files/
+manifesto_chapters.json

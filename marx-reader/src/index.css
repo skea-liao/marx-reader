@@ -89,6 +89,25 @@ html.dark .reader-content h3 {
   color: #ff6b7a;
 }
 
+html.dark .reader-content blockquote {
+  color: #ff6b7a;
+  border-left-color: #C41E3A;
+}
+
+html.dark .bg-marx-paper.rounded-lg.shadow-sm {
+  background-color: #1e1e36 !important;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.3) !important;
+}
+
+html.dark .bg-white\/95.backdrop-blur-md {
+  background-color: rgba(30, 30, 54, 0.95) !important;
+  border-color: rgba(100, 100, 140, 0.2) !important;
+}
+
+html.dark .backdrop-blur-sm.bg-marx-warm\/90 {
+  background-color: rgba(26, 26, 46, 0.92) !important;
+}
+
 /* MUI components in dark mode */
 html.dark .MuiDrawer-paper {
   background-color: #1e1e36 !important;
@@ -110,6 +129,66 @@ html.dark .MuiTypography-root {
 html.dark .MuiChip-root {
   background-color: #2a2a48 !important;
   color: #d0d0d0 !important;
+}
+
+html.dark .MuiChip-root .MuiChip-icon {
+  color: #aaa !important;
+}
+
+html.dark .MuiDialog-paper {
+  background-color: #1a1a2e !important;
+  color: #d0d0d0 !important;
+}
+
+html.dark .MuiDialogContent-root {
+  color: #d0d0d0 !important;
+}
+
+html.dark .MuiDialogTitle-root {
+  color: #d0d0d0 !important;
+}
+
+html.dark .MuiTabs-root .MuiTab-root {
+  color: #888 !important;
+}
+
+html.dark .MuiTabs-root .Mui-selected {
+  color: #ff6b7a !important;
+}
+
+html.dark .MuiTabs-indicator {
+  background-color: #ff6b7a !important;
+}
+
+html.dark .MuiCard-root {
+  background-color: #1e1e36 !important;
+  border-color: rgba(100, 100, 140, 0.3) !important;
+}
+
+html.dark .MuiTextField-root .MuiInputBase-root {
+  color: #d0d0d0 !important;
+}
+
+html.dark .MuiTextField-root .MuiInputLabel-root {
+  color: #888 !important;
+}
+
+html.dark .MuiTextField-root .MuiOutlinedInput-notchedOutline {
+  border-color: rgba(100, 100, 140, 0.4) !important;
+}
+
+html.dark .MuiTextField-root .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline {
+  border-color: rgba(196, 30, 58, 0.5) !important;
+}
+
+html.dark .MuiToggleButton-root {
+  color: #888 !important;
+  border-color: rgba(100, 100, 140, 0.3) !important;
+}
+
+html.dark .MuiToggleButton-root.Mui-selected {
+  color: #ff6b7a !important;
+  background-color: rgba(196, 30, 58, 0.1) !important;
 }
 
 html.dark .text-marx-ink\/40 {
@@ -159,4 +238,98 @@ html.dark .text-marx-ink\/40 {
 .scrollbar-custom::-webkit-scrollbar-thumb {
   background: var(--color-marx-red);
   border-radius: 3px;
+}
+
+@media (max-width: 768px) {
+  .reader-content {
+    padding: 0 12px;
+    font-size: 16px;
+  }
+
+  .reader-content p {
+    text-indent: 1.5em;
+    line-height: 1.8;
+  }
+
+  .reader-content h1 { font-size: 1.4rem; }
+  .reader-content h2 { font-size: 1.2rem; }
+  .reader-content h3 { font-size: 1.05rem; }
+
+  .hide-on-mobile { display: none !important; }
+  .mobile-stack { flex-direction: column !important; gap: 16px !important; }
+  .mobile-full { width: 100% !important; }
+  .mobile-px { padding-left: 12px !important; padding-right: 12px !important; }
+
+  /* Page containers */
+  .max-w-3xl, .max-w-4xl, .max-w-5xl, .max-w-6xl {
+    padding-left: 8px !important;
+    padding-right: 8px !important;
+  }
+
+  /* Book grid: 2 columns on mobile */
+  .grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+
+  /* Annotation cards full width */
+  .space-y-2 > div,
+  .space-y-3 > div {
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+  }
+
+  /* Tabs horizontal scroll */
+  .MuiTabs-root {
+    overflow-x: auto;
+  }
+
+  /* Card padding reduction */
+  .p-4 { padding: 12px !important; }
+  .py-8 { padding-top: 16px !important; padding-bottom: 16px !important; }
+  .py-16 { padding-top: 32px !important; padding-bottom: 32px !important; }
+
+  /* Text size adjustments */
+  .MuiTypography-h3 { font-size: 1.5rem !important; }
+  .MuiTypography-h4 { font-size: 1.25rem !important; }
+  .MuiTypography-h5 { font-size: 1.1rem !important; }
+
+  /* Dialog full screen on mobile */
+  .MuiDialog-paper {
+    margin: 0 !important;
+    max-height: 100% !important;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Single column grid on very small screens */
+  .grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .reader-content {
+    padding: 0 8px;
+    font-size: 15px;
+  }
+
+  .reader-content p {
+    text-indent: 1.2em;
+    line-height: 1.7;
+  }
+
+  /* Smaller spacing */
+  .mb-6 { margin-bottom: 12px !important; }
+  .mb-8 { margin-bottom: 16px !important; }
+  .gap-4 { gap: 8px !important; }
+
+  /* Annotation popover full width */
+  .MuiPopover-paper {
+    max-width: calc(100vw - 16px) !important;
+    left: 8px !important;
+    right: 8px !important;
+  }
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }

@@ -14,8 +14,7 @@ export default function SearchBar({ placeholder = '搜索马克思主义经典�
   const handleSearch = (q) => {
     setQuery(q)
     if (q.trim().length < 1) {
-      setResults([])
-      setShow(false)
+      setResults(works.slice(0, 8))
       return
     }
     const filtered = works.filter(w => {
@@ -23,7 +22,10 @@ export default function SearchBar({ placeholder = '搜索马克思主义经典�
       return txt.includes(q)
     }).slice(0, 8)
     setResults(filtered)
-    setShow(true)
+  }
+
+  const handleFocus = () => {
+    if (results.length > 0) setShow(true)
   }
 
   const handleSubmit = (e) => {
@@ -38,10 +40,10 @@ export default function SearchBar({ placeholder = '搜索马克思主义经典�
     <div className={`relative ${fullWidth ? 'w-full' : ''}`}>
       <Paper component="form" onSubmit={handleSubmit}
         sx={{ display: 'flex', alignItems: 'center', border: '2px solid #E8DDD0', boxShadow: 'none', '&:focus-within': { borderColor: '#C41E3A' } }}>
-        <InputBase value={query} onChange={(e) => handleSearch(e.target.value)}
-          onFocus={() => results.length > 0 && setShow(true)}
-          onBlur={() => setTimeout(() => setShow(false), 200)}
-          placeholder={placeholder}
+          <InputBase value={query} onChange={(e) => handleSearch(e.target.value)}
+            onFocus={() => { handleSearch(query); setShow(true) }}
+            onBlur={() => setTimeout(() => setShow(false), 200)}
+            placeholder={placeholder}
           sx={{ ml: 2, flex: 1, fontFamily: '"Noto Serif SC", serif' }} />
         <IconButton type="submit" sx={{ p: 1.5, color: '#C41E3A' }}>
           <SearchIcon />

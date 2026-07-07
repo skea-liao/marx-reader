@@ -5,6 +5,25 @@ import {
 } from '@mui/material'
 import { useApp } from '../store/AppContext'
 
+const TAG_COLORS = [
+  { bg: '#C41E3A', fg: '#fff' },
+  { bg: '#D4A843', fg: '#fff' },
+  { bg: '#4A90D9', fg: '#fff' },
+  { bg: '#E67E22', fg: '#fff' },
+  { bg: '#8E44AD', fg: '#fff' },
+  { bg: '#27AE60', fg: '#fff' },
+  { bg: '#2980B9', fg: '#fff' },
+  { bg: '#795548', fg: '#fff' },
+  { bg: '#E74C3C', fg: '#fff' },
+  { bg: '#16A085', fg: '#fff' },
+]
+
+function tagColor(name) {
+  let hash = 0
+  for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash)
+  return TAG_COLORS[Math.abs(hash) % TAG_COLORS.length]
+}
+
 export default function AnnotationLinkDialog({ annotation, open, onClose }) {
   const { annotations, toggleAnnotationLink, updateAnnotation, works, getWork } = useApp()
   const [searchText, setSearchText] = useState('')
@@ -63,10 +82,13 @@ export default function AnnotationLinkDialog({ annotation, open, onClose }) {
           标签
         </Typography>
         <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', mb: 1 }}>
-          {(ann.tags || []).map(tag => (
-            <Chip key={tag} label={tag} size="small" onDelete={() => handleRemoveTag(tag)}
-              sx={{ fontFamily: '"Noto Serif SC", serif', bgcolor: '#F5F0E8', color: '#8B0000' }} />
-          ))}
+          {(ann.tags || []).map(tag => {
+            const c = tagColor(tag)
+            return (
+              <Chip key={tag} label={tag} size="small" onDelete={() => handleRemoveTag(tag)}
+                sx={{ fontFamily: '"Noto Serif SC", serif', bgcolor: c.bg, color: c.fg }} />
+            )
+          })}
         </Box>
         <Box sx={{ display: 'flex', gap: 1, mb: 3 }}>
           <TextField size="small" placeholder="添加标签" value={tagInput}

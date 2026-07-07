@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback } from 'react'
+import React, { createContext, useContext, useState, useCallback, useMemo, useEffect } from 'react'
 
 const ADMIN_STORAGE_KEY = 'marx-admin-works'
 const TRASH_STORAGE_KEY = 'marx-admin-trash'
@@ -20,6 +20,7 @@ function loadAdminData() {
 
 function saveAdminData(data) {
   localStorage.setItem(ADMIN_STORAGE_KEY, JSON.stringify(data))
+  window.dispatchEvent(new CustomEvent('marx-admin-works-changed'))
 }
 
 function genId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8) }
@@ -32,6 +33,7 @@ function debouncedSave(data) {
 
 export function AdminProvider({ children }) {
   const [adminData, setAdminData] = useState(loadAdminData)
+  const [adminMode, setAdminMode] = useState(false)
 
   const persist = (next) => {
     setAdminData(next)
@@ -95,6 +97,22 @@ export function AdminProvider({ children }) {
     if (!works[workId].chapters) works[workId].chapters = {}
     return { ...prev, works }
   }
+
+  const addChapter = useCallback((workId, chapterData) => {
+    const cid = genId()
+    update(prev => {
+      const next = ensureWork(prev, workId)
+      next.works[workId].chapters[cid] = {
+        title: chapterData.title || '新章节',
+        content: chapterData.content || '',
+        parentId: chapterData.parentId || null,
+        order: chapterData.order != null ? chapterData.order : Object.keys(next.works[workId].chapters).length,
+        lastEdited: Date.now(),
+      }
+      return next
+    })
+    return cid
+  }, [])
 
   const updateChapter = useCallback((workId, chapterId, chapterData) => {
     update(prev => {
@@ -247,6 +265,16 @@ export function AdminProvider({ children }) {
     }
 
     if (!override.chapters || !Object.keys(override.chapters).length) {
+      if (override.title || override.description || override.category || override.tags) {
+        return {
+          ...defaultWork,
+          title: override.title || defaultWork.title,
+          description: override.description !== undefined ? override.description : defaultWork.description,
+          category: override.category || defaultWork.category,
+          tags: override.tags || defaultWork.tags || [],
+          hasAdminOverride: true,
+        }
+      }
       return defaultWork
     }
 
@@ -265,6 +293,10 @@ export function AdminProvider({ children }) {
     })
     return {
       ...defaultWork,
+      title: override.title || defaultWork.title,
+      description: override.description !== undefined ? override.description : defaultWork.description,
+      category: override.category || defaultWork.category,
+      tags: override.tags || defaultWork.tags || [],
       chapters: Object.entries(mergedChapters)
         .map(([id, data]) => ({ id, ...data }))
         .sort((a, b) => a.order - b.order),
@@ -272,12 +304,14 @@ export function AdminProvider({ children }) {
     }
   }, [adminData])
 
-  return (
-    <AdminContext.Provider value={{
+  const ctx = useMemo(() => ({
       adminData,
+      adminMode,
+      setAdminMode,
       createWork,
       updateWorkMeta,
       deleteWork,
+      addChapter,
       updateChapter,
       removeChapter,
       setChapters,
@@ -286,7 +320,25 @@ export function AdminProvider({ children }) {
       getWorkOverride,
       getMergedWork,
       getTrash, trashWork, restoreWork, purgeWork,
-    }}>
+  }), [
+      adminData,
+      adminMode,
+      createWork,
+      updateWorkMeta,
+      deleteWork,
+      addChapter,
+      updateChapter,
+      removeChapter,
+      setChapters,
+      importChaptersFromEpub,
+      getAdminWorks,
+      getWorkOverride,
+      getMergedWork,
+      getTrash, trashWork, restoreWork, purgeWork,
+  ])
+
+  return (
+    <AdminContext.Provider value={ctx}>
       {children}
     </AdminContext.Provider>
   )

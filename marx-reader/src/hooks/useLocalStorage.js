@@ -1,12 +1,16 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 
 export function useLocalStorage(key, initialValue) {
+  const initial = useRef(initialValue)
   const [value, setValue] = useState(() => {
     try {
       const item = window.localStorage.getItem(key)
-      return item ? JSON.parse(item) : initialValue
+      if (!item) return initial.current
+      const parsed = JSON.parse(item)
+      if (Array.isArray(initial.current) && !Array.isArray(parsed)) return initial.current
+      return parsed
     } catch {
-      return initialValue
+      return initial.current
     }
   })
 
@@ -14,7 +18,7 @@ export function useLocalStorage(key, initialValue) {
     try {
       window.localStorage.setItem(key, JSON.stringify(value))
     } catch {
-      // 忽略存储错误
+      // ignore storage errors
     }
   }, [key, value])
 

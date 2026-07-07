@@ -1,27 +1,22 @@
-import React, { useState, useRef, useMemo } from 'react'
+import React, { useState, useRef, useEffect, useCallback } from 'react'
 import {
-  Box, Typography, Tabs, Tab, TextField, Button, Select, MenuItem,
-  FormControl, InputLabel, Paper, Alert, IconButton, CircularProgress,
-  Chip, Drawer, List, ListItemButton, ListItemText,
+  Box, Typography, Tabs, Tab, TextField, Button,
+  Paper, Alert, CircularProgress, Chip, Divider,
 } from '@mui/material'
 import UploadFileIcon from '@mui/icons-material/UploadFile'
-import CloseIcon from '@mui/icons-material/Close'
-import AddIcon from '@mui/icons-material/Add'
-import ExpandLessIcon from '@mui/icons-material/ExpandLess'
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import LogoutIcon from '@mui/icons-material/Logout'
 import DeleteIcon from '@mui/icons-material/Delete'
-import TocIcon from '@mui/icons-material/Toc'
-import ChevronRightIcon from '@mui/icons-material/ChevronRight'
-import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
-import UndoIcon from '@mui/icons-material/Undo'
 import RestoreFromTrashIcon from '@mui/icons-material/RestoreFromTrash'
 import RestoreIcon from '@mui/icons-material/Restore'
+import AutoStoriesIcon from '@mui/icons-material/AutoStories'
 import DeleteForeverIcon from '@mui/icons-material/DeleteForever'
+import DeleteSweepIcon from '@mui/icons-material/DeleteSweep'
 import { useAdmin } from '../store/AdminContext'
+import { useApp } from '../store/AppContext'
 import JSZip from 'jszip'
 
 const AUTH_KEY = 'marx-admin-auth'
+const ADMIN_PASSWORD = 'admin'
 
 // ============================================================
 // EPUB Parsing utilities
@@ -87,6 +82,186 @@ function extractChapterTitle(html) {
   const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i)
   if (titleMatch) return titleMatch[1].trim()
   return ''
+}
+
+// ============================================================
+// EPUB TOC parsing - EPUB 3 NAV (nav.xhtml)
+// ============================================================
+function parseNavXhtml(html) {
+  const tocItems = []
+
+  // Find the toc nav element
+  const navRegex = /<nav[^>]*epub:type="toc"[^>]*>([\s\S]*?)<\/nav>/i
+  const navMatch = html.match(navRegex)
+  if (!navMatch) return tocItems
+
+  function parseOl(olHtml, parentIndex, depth) {
+    const liRegex = /<li[^>]*>([\s\S]*?)<\/li>/gi
+    let m
+    while ((m = liRegex.exec(olHtml)) !== null) {
+      const liContent = m[1]
+      const aMatch = liContent.match(/<a[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/i)
+      if (!aMatch) continue
+      const href = aMatch[1]
+      const label = aMatch[2].replace(/<[^>]+>/g, '').trim()
+
+      const item = { label: label || '(无标题)', href, depth, children: [] }
+      tocItems.push(item)
+      const myIndex = tocItems.length - 1
+
+      const childOlMatch = liContent.match(/<ol[^>]*>([\s\S]*?)<\/ol>/i)
+      if (childOlMatch) {
+        parseOl(childOlMatch[1], myIndex, depth + 1)
+      }
+    }
+  }
+
+  const olMatch = navMatch[1].match(/<ol[^>]*>([\s\S]*?)<\/ol>/i)
+  if (olMatch) {
+    parseOl(olMatch[1], -1, 0)
+  }
+
+  return tocItems
+}
+
+// ============================================================
+// EPUB TOC parsing - EPUB 2 NCX (toc.ncx)
+// ============================================================
+function parseNcx(xml) {
+  const tocItems = []
+
+  function parseNavPoints(parentXml, parentIndex, depth) {
+    const npRegex = /<navPoint[^>]*>([\s\S]*?)<\/navPoint>/gi
+    let m
+    while ((m = npRegex.exec(parentXml)) !== null) {
+      const npContent = m[1]
+      const labelMatch = npContent.match(/<navLabel>[\s\S]*?<text>([\s\S]*?)<\/text>/i)
+      const srcMatch = npContent.match(/<content[^>]*src="([^"]*)"[^>]*\/?>/i)
+      if (!srcMatch) continue
+      const label = labelMatch ? labelMatch[1].trim() : '(无标题)'
+      const href = srcMatch[1]
+
+      const item = { label, href, depth, children: [] }
+      tocItems.push(item)
+      const myIndex = tocItems.length - 1
+
+      parseNavPoints(npContent, myIndex, depth + 1)
+    }
+  }
+
+  parseNavPoints(xml, -1, 0)
+  return tocItems
+}
+
+function normalizePath(p) {
+  // Strip fragment, then resolve . and .. segments
+  return resolveRelative('', p.replace(/#.*$/, ''))
+}
+
+function resolveRelative(base, href) {
+  const segments = (base || '').split('/').filter(s => s !== '')
+  const relParts = href.split('/')
+  for (const part of relParts) {
+    if (part === '.' || part === '') continue
+    if (part === '..') {
+      if (segments.length) segments.pop()
+    } else {
+      segments.push(part)
+    }
+  }
+  return segments.join('/')
+}
+
+// ============================================================
+// Map TOC items to spine chapters
+// ============================================================
+function applyEpubToc(tocItems, spineEntries, baseDir) {
+  // Build resolved physical paths for spine entries to match against
+  const spineHrefMap = new Map()
+  spineEntries.forEach((entry, idx) => {
+    const rawHref = entry.href
+    const clean = normalizePath(rawHref)
+    const resolved = resolveRelative(baseDir, rawHref)
+    spineHrefMap.set(clean, idx)
+    if (resolved !== clean) spineHrefMap.set(resolved, idx)
+  })
+
+  // Walk the TOC flat list and assign spine index
+  const tocToSpineIdx = new Map()
+  let matchedCount = 0
+  tocItems.forEach((item, i) => {
+    const clean = normalizePath(item.href)
+    let spineIdx = spineHrefMap.get(clean)
+    if (spineIdx === undefined) {
+      const withBase = normalizePath(baseDir + item.href)
+      spineIdx = spineHrefMap.get(withBase)
+    }
+    if (spineIdx === undefined) {
+      const resolved = resolveRelative(baseDir, item.href)
+      spineIdx = spineHrefMap.get(resolved)
+    }
+    if (spineIdx !== undefined) {
+      tocToSpineIdx.set(i, spineIdx)
+      matchedCount++
+    }
+  })
+  console.log(`[EPUB TOC] ${matchedCount}/${tocItems.length} TOC items matched to spine entries (of ${spineEntries.length} total spine entries)`)
+
+  // Assign parent relationships based on TOC tree
+  // tocItems is flat but contains depth and children info
+  // Build parent map: for each item, its parent is the nearest preceding item with lower depth
+  const parentMap = new Map()
+  tocItems.forEach((item, i) => {
+    if (item.depth === 0) {
+      parentMap.set(i, -1)
+    } else {
+      // Find nearest preceding item with depth < current depth
+      for (let j = i - 1; j >= 0; j--) {
+        if (tocItems[j].depth < item.depth) {
+          parentMap.set(i, j)
+          break
+        }
+      }
+      if (!parentMap.has(i)) parentMap.set(i, -1)
+    }
+  })
+
+  // Now produce the final chapter hierarchy: map TOC -> spine order
+  // Each TOC item that maps to a spine entry gets a parentId from its parent TOC item
+  const result = []
+  const tocIndexToChapterIndex = new Map()
+
+  // Helper: walk up parent chain to find nearest ancestor with a spine entry
+  function findAncestorSpineIdx(tocIdx) {
+    let pIdx = tocIdx
+    while (pIdx >= 0) {
+      const pSpine = tocToSpineIdx.get(pIdx)
+      if (pSpine !== undefined) return pSpine
+      const next = parentMap.get(pIdx)
+      if (next === undefined || next < 0) break
+      pIdx = next
+    }
+    return -1
+  }
+
+  tocItems.forEach((item, i) => {
+    const spineIdx = tocToSpineIdx.get(i)
+    if (spineIdx === undefined) return
+    const parentI = parentMap.get(i)
+    let parentSpineIdx = -1
+    if (parentI !== undefined && parentI >= 0) {
+      parentSpineIdx = findAncestorSpineIdx(parentI)
+    }
+    result.push({
+      tocLabel: item.label,
+      spineIdx,
+      parentSpineIdx: parentSpineIdx >= 0 ? parentSpineIdx : null,
+      depth: item.depth,
+    })
+    tocIndexToChapterIndex.set(i, result.length - 1)
+  })
+
+  return result
 }
 
 function extractEpubMeta(zip) {
@@ -167,39 +342,156 @@ function EpubImportTab() {
 
       if (spineEntries.length === 0) throw new Error('EPUB中未找到任何内容章节')
 
-      setProgress(`正在提取文本 (0/${spineEntries.length})...`)
+      // ================ Parse EPUB TOC ================
+      setProgress('正在解析目录...')
+      let tocMapping = null
+      // Try EPUB 3 NAV first
+      const navFile = zip.file('nav.xhtml') || zip.file('OEBPS/nav.xhtml') || zip.file('OPS/nav.xhtml')
+      if (navFile) {
+        try {
+          const navHtml = await navFile.async('text')
+          const tocItems = parseNavXhtml(navHtml)
+          if (tocItems.length > 0) {
+            tocMapping = applyEpubToc(tocItems, spineEntries, baseDir)
+          }
+        } catch {
+          // NAV parsing failed, fall through to NCX
+        }
+      }
+      // Fallback to EPUB 2 NCX
+      if (!tocMapping) {
+        const tocIdMatch = opfXml.match(/toc="([^"]*)"/i) || opfXml.match(/id="([^"]*toc[^"]*)"/i)
+        let ncxPath = 'toc.ncx'
+        if (tocIdMatch) {
+          const tocId = tocIdMatch[1]
+          const itemRegex = new RegExp(`<item[^>]*id="${tocId}"[^>]*href="([^"]*)"`, 'i')
+          const itemMatch = opfXml.match(itemRegex)
+          if (itemMatch) ncxPath = itemMatch[1]
+        }
+        const ncxFile = zip.file(ncxPath) || zip.file(baseDir + ncxPath)
+        if (ncxFile) {
+          try {
+            const ncxXml = await ncxFile.async('text')
+            const tocItems = parseNcx(ncxXml)
+            if (tocItems.length > 0) {
+              tocMapping = applyEpubToc(tocItems, spineEntries, baseDir)
+            }
+          } catch {
+            // NCX parsing failed, no TOC available
+          }
+        }
+      }
 
-      const chs = []
-      for (let i = 0; i < spineEntries.length; i++) {
-        const entry = spineEntries[i]
+      // ================ Build chapters from TOC + spine ================
+      const spineContentCache = new Map()
+      const processedSpines = new Set()
+
+      const getSpineData = async (spineIdx) => {
+        if (spineContentCache.has(spineIdx)) return spineContentCache.get(spineIdx)
+        const entry = spineEntries[spineIdx]
+        if (!entry) { spineContentCache.set(spineIdx, null); return null }
         const contentPath = (entry.href.startsWith('/') || entry.href.startsWith('http'))
-          ? entry.href : baseDir + entry.href
-
+          ? entry.href : resolveRelative(baseDir, entry.href)
         const contentFile = zip.file(contentPath)
-        if (!contentFile) continue
-
+        if (!contentFile) { spineContentCache.set(spineIdx, null); return null }
         const html = await contentFile.async('text')
         const text = extractPlainText(html)
-        if (!text.trim()) continue
+        const hTitle = extractChapterTitle(html)
+        const data = { text, htmlTitle: hTitle, id: entry.id }
+        spineContentCache.set(spineIdx, data)
+        return data
+      }
 
-        const hTitle = extractChapterTitle(html) || entry.id.replace(/[-_]/g, ' ').trim()
+      const chs = []
+
+      if (tocMapping && tocMapping.length > 0) {
+        // Create one chapter per TOC entry (not per spine entry)
+        setProgress(`正在提取章节 (0/${tocMapping.length})...`)
+        const tocToChsMap = {} // TOC result index → chs index
+
+        for (let mi = 0; mi < tocMapping.length; mi++) {
+          const m = tocMapping[mi]
+          const data = await getSpineData(m.spineIdx)
+          processedSpines.add(m.spineIdx)
+
+          const isParent = tocMapping.some(pm => pm.parentSpineIdx === m.spineIdx)
+          const hasText = data && data.text.trim()
+
+          // Keep container entries (parents) even without text
+          if (!hasText && !isParent) continue
+
+          const fallback = data?.id?.replace(/[-_]/g, ' ') || `章节${chs.length + 1}`
+          chs.push({
+            _tid: `ep_${chs.length}`,
+            _tocIdx: mi,
+            _spineIdx: m.spineIdx,
+            title: m.tocLabel || data?.htmlTitle || fallback,
+            content: data?.text?.trim() || '',
+            order: chs.length,
+            parentId: null,
+          })
+          tocToChsMap[mi] = chs.length - 1
+
+          if (mi % 5 === 0 || mi === tocMapping.length - 1) {
+            setProgress(`正在提取章节 (${mi + 1}/${tocMapping.length})...`)
+          }
+        }
+
+        // Apply parent-child relationships from TOC
+        let hierarchyApplied = 0
+        for (let mi = 0; mi < tocMapping.length; mi++) {
+          const m = tocMapping[mi]
+          const chsIdx = tocToChsMap[mi]
+          if (chsIdx === undefined) continue
+          if (m.parentSpineIdx !== null && m.parentSpineIdx !== undefined) {
+            // Find the parent TOC entry (nearest preceding with matching spineIdx)
+            for (let pi = mi - 1; pi >= 0; pi--) {
+              if (tocMapping[pi].spineIdx === m.parentSpineIdx) {
+                const parentChsIdx = tocToChsMap[pi]
+                if (parentChsIdx !== undefined && parentChsIdx !== chsIdx) {
+                  chs[chsIdx].parentId = chs[parentChsIdx]._tid
+                  hierarchyApplied++
+                }
+                break
+              }
+            }
+          }
+        }
+        console.log(`[EPUB Import] ${tocMapping.length} TOC items → ${chs.length} chapters, ${hierarchyApplied} parent-child relationships`)
+      }
+
+      // Add remaining spine entries not covered by TOC
+      const remainingStart = chs.length
+      for (let i = 0; i < spineEntries.length; i++) {
+        if (processedSpines.has(i)) continue
+        const data = await getSpineData(i)
+        if (!data || !data.text.trim()) continue
 
         chs.push({
-          title: hTitle || `第${chs.length + 1}章`,
-          content: text.trim(),
+          _tid: `ep_${chs.length}`,
+          _spineIdx: i,
+          title: data.htmlTitle || data.id.replace(/[-_]/g, ' ') || `第${chs.length + 1}章`,
+          content: data.text.trim(),
           order: chs.length,
+          parentId: null,
         })
+        processedSpines.add(i)
 
         if (i % 5 === 0 || i === spineEntries.length - 1) {
           setProgress(`正在提取文本 (${i + 1}/${spineEntries.length})...`)
         }
       }
+      if (remainingStart < chs.length) {
+        console.log(`[EPUB Import] Added ${chs.length - remainingStart} non-TOC spine chapters`)
+      }
 
       if (chs.length === 0) {
         setError('未能从EPUB文件中提取到任何章节内容')
       } else {
-        // Detect chapter hierarchy from heading levels
-        detectChapterHierarchy(chs)
+        // Fallback hierarchy detection only when no TOC was available
+        if (!tocMapping || tocMapping.length === 0) {
+          detectChapterHierarchy(chs)
+        }
         setExtracted({ chapters: chs, count: chs.length })
       }
     } catch (err) {
@@ -257,6 +549,8 @@ function EpubImportTab() {
         ch.parentId = idMap[ch.parentId]
       }
       delete ch._tid
+      delete ch._tocIdx
+      delete ch._spineIdx
     })
 
     const workId = createWork({
@@ -353,395 +647,63 @@ function EpubImportTab() {
 }
 
 // ============================================================
-// Content Editor Tab - Document-style editor with chapter TOC
+// Works Management Tab - simple list with delete
 // ============================================================
-function ContentEditorTab() {
-  const { adminData, updateChapter, removeChapter, updateWorkMeta, trashWork } = useAdmin()
-  const [selectedWorkId, setSelectedWorkId] = useState('')
-  const [tocOpen, setTocOpen] = useState(false)
-  const [collapsedToc, setCollapsedToc] = useState({})
-  const [editingTitleId, setEditingTitleId] = useState(null)
-  const [editTitleValue, setEditTitleValue] = useState('')
-  const [undoStack, setUndoStack] = useState([])
-  const [lastUndoLabel, setLastUndoLabel] = useState('')
-  const contentRefs = useRef({})
-  const saveTimers = useRef({})
+function WorksManageTab() {
+  const { adminData, trashWork } = useAdmin()
 
-  const adminWorkIds = Object.keys(adminData.works).filter(wid => adminData.works[wid].__isNew)
+  const adminWorks = Object.entries(adminData.works)
+    .filter(([, w]) => w.__isNew)
+    .map(([id, w]) => ({ id, ...w }))
 
-  const rawChapters = useMemo(() => {
-    if (!selectedWorkId) return []
-    const workData = adminData.works[selectedWorkId]
-    if (!workData?.chapters) return []
-    return Object.entries(workData.chapters).map(([id, data]) => ({
-      id,
-      title: data.title || id,
-      content: data.content || '',
-      parentId: data.parentId || null,
-      order: data.order || 0,
-    }))
-  }, [adminData, selectedWorkId])
-
-  const flatChapters = useMemo(() => {
-    const flat = []
-    const visited = new Set()
-    const flatten = (parentId, depth) => {
-      rawChapters
-        .filter(c => (c.parentId || null) === (parentId || null) && !visited.has(c.id))
-        .sort((a, b) => a.order - b.order)
-        .forEach(c => {
-          visited.add(c.id)
-          flat.push({ ...c, _depth: depth })
-          flatten(c.id, depth + 1)
-        })
-    }
-    flatten(null, 0)
-    return flat
-  }, [rawChapters])
-
-  const chapterTree = useMemo(() => {
-    const buildTree = (parentId) => {
-      return rawChapters
-        .filter(c => (c.parentId || null) === (parentId || null))
-        .sort((a, b) => a.order - b.order)
-        .map(c => ({ ...c, children: buildTree(c.id) }))
-    }
-    return buildTree(null)
-  }, [rawChapters])
-
-  const selectedWork = adminData.works[selectedWorkId]
-
-  // Undo: save snapshot before mutation
-  const snapshotChapters = () => {
-    const workData = adminData.works[selectedWorkId]
-    if (!workData?.chapters) return null
-    return JSON.parse(JSON.stringify(workData.chapters))
+  const handleTrash = (workId) => {
+    const w = adminWorks.find(x => x.id === workId)
+    if (!w) return
+    if (!window.confirm(`将「${w.title}」移入回收站？可随时恢复。`)) return
+    trashWork(workId)
   }
 
-  const pushUndo = (label, prevChapters) => {
-    if (!prevChapters) return
-    setUndoStack(prev => [...prev.slice(-19), { label, chapters: prevChapters }])
-    setLastUndoLabel(label)
-  }
-
-  const handleUndo = () => {
-    if (undoStack.length === 0 || !selectedWorkId) return
-    const last = undoStack[undoStack.length - 1]
-    setUndoStack(prev => prev.slice(0, -1))
-
-    // Restore all chapters at once via setChapters (batch)
-    const chArray = Object.entries(last.chapters).map(([id, data]) => ({
-      id, title: data.title || id, content: data.content || '', parentId: data.parentId || null, order: data.order || 0
-    }))
-    // Use setChapters from context - need to access via useAdmin
-    // Actually we'll use updateChapter in a loop - but we need batching
-    // Simpler: just set through the admin data directly
-    // We'll use the updateChapter API in a loop
-    Object.entries(last.chapters).forEach(([chId, data]) => {
-      updateChapter(selectedWorkId, chId, {
-        title: data.title, content: data.content, parentId: data.parentId, order: data.order
-      })
-    })
-    // Remove chapters not in snapshot
-    const currentChapters = adminData.works[selectedWorkId]?.chapters || {}
-    Object.keys(currentChapters).forEach(chId => {
-      if (!last.chapters[chId]) {
-        removeChapter(selectedWorkId, chId)
-      }
-    })
-    setLastUndoLabel('')
-  }
-
-  // Indent: make child of previous sibling
-  const handleIndent = (chId) => {
-    const ch = rawChapters.find(c => c.id === chId)
-    if (!ch || ch.parentId) return
-    const siblings = rawChapters.filter(c => (c.parentId || null) === (ch.parentId || null)).sort((a, b) => a.order - b.order)
-    const idx = siblings.findIndex(c => c.id === chId)
-    if (idx <= 0) return
-    const prev = siblings[idx - 1]
-    const snap = snapshotChapters()
-    updateChapter(selectedWorkId, chId, { parentId: prev.id })
-    pushUndo(`缩进「${ch.title}」`, snap)
-  }
-
-  const handleOutdent = (chId) => {
-    const ch = rawChapters.find(c => c.id === chId)
-    if (!ch || !ch.parentId) return
-    const parent = rawChapters.find(c => c.id === ch.parentId)
-    const snap = snapshotChapters()
-    updateChapter(selectedWorkId, chId, { parentId: parent?.parentId || null })
-    pushUndo(`反缩进「${ch.title}」`, snap)
-  }
-
-  const handleDeleteChapter = (chId) => {
-    const ch = rawChapters.find(c => c.id === chId)
-    const snap = snapshotChapters()
-    const siblings = rawChapters.filter(c => (c.parentId || null) === (ch.parentId || null)).sort((a, b) => a.order - b.order)
-    const idx = siblings.findIndex(c => c.id === chId)
-    if (idx > 0) {
-      const prev = siblings[idx - 1]
-      updateChapter(selectedWorkId, prev.id, {
-        content: (prev.content || '') + '\n\n' + (ch.title ? '【' + ch.title + '】\n' : '') + (ch.content || '')
-      })
-    }
-    removeChapter(selectedWorkId, chId)
-    if (editingTitleId === chId) setEditingTitleId(null)
-    pushUndo(`删除「${ch.title}」`, snap)
-  }
-
-  const handleTitleEditStart = (ch) => {
-    setEditingTitleId(ch.id)
-    setEditTitleValue(ch.title)
-  }
-
-  const handleTitleEditSave = (chId) => {
-    if (editTitleValue.trim()) {
-      const snap = snapshotChapters()
-      updateChapter(selectedWorkId, chId, { title: editTitleValue.trim() })
-      pushUndo(`修改标题`, snap)
-    }
-    setEditingTitleId(null)
-  }
-
-  const handleContentChange = (chId, newContent) => {
-    if (saveTimers.current[chId]) clearTimeout(saveTimers.current[chId])
-    saveTimers.current[chId] = setTimeout(() => {
-      updateChapter(selectedWorkId, chId, { content: newContent })
-    }, 600)
-  }
-
-  const handleContentBlurSave = (chId, oldContent, newContent) => {
-    if (newContent !== oldContent) {
-      const snap = snapshotChapters()
-      if (saveTimers.current[chId]) clearTimeout(saveTimers.current[chId])
-      updateChapter(selectedWorkId, chId, { content: newContent })
-      pushUndo(`编辑正文`, snap)
-    }
-  }
-
-  const handleAddChapter = (parentId) => {
-    const newId = `ch_${Date.now()}`
-    const snap = snapshotChapters()
-    const maxOrder = Math.max(0, ...rawChapters.filter(c => (c.parentId || null) === (parentId || null)).map(c => c.order)) + 1
-    updateChapter(selectedWorkId, newId, { title: '新章节', content: '', parentId, order: maxOrder })
-    pushUndo('添加章节', snap)
-    setTimeout(() => {
-      setEditingTitleId(newId)
-      setEditTitleValue('新章节')
-    }, 100)
-  }
-
-  const scrollToChapter = (chId) => {
-    const el = contentRefs.current[chId]
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }
-
-  const handleWorkMeta = () => {
-    if (!selectedWork?._isNew) return
-    const newTitle = window.prompt('著作名称', selectedWork.title)
-    if (newTitle && newTitle.trim()) updateWorkMeta(selectedWorkId, { title: newTitle.trim() })
-    const newAuthor = window.prompt('作者', selectedWork.author || '')
-    if (newAuthor !== null) updateWorkMeta(selectedWorkId, { author: newAuthor.trim() })
-  }
-
-  const handleDeleteWork = () => {
-    if (!selectedWork?._isNew) return
-    if (!window.confirm(`将「${selectedWork.title}」移入回收站？可随时恢复。`)) return
-    trashWork(selectedWorkId)
-    setSelectedWorkId('')
+  if (adminWorks.length === 0) {
+    return (
+      <Box>
+        <Typography variant="subtitle1" sx={{ fontFamily: '"Noto Serif SC", serif', color: '#8B0000', mb: 2, fontWeight: 600 }}>
+          著作管理
+        </Typography>
+        <Paper variant="outlined" sx={{ p: 4, textAlign: 'center', bgcolor: '#FDF8F0' }}>
+          <Typography sx={{ fontFamily: '"Noto Serif SC", serif', color: '#2C1810', opacity: 0.4 }}>
+            暂无导入的著作，请先在「EPUB 导入」中导入
+          </Typography>
+        </Paper>
+      </Box>
+    )
   }
 
   return (
     <Box>
       <Typography variant="subtitle1" sx={{ fontFamily: '"Noto Serif SC", serif', color: '#8B0000', mb: 2, fontWeight: 600 }}>
-        著作内容编辑
+        著作管理 ({adminWorks.length})
       </Typography>
-
-      <FormControl fullWidth sx={{ mb: 2 }}>
-        <InputLabel sx={{ fontFamily: '"Noto Serif SC", serif' }}>选择著作</InputLabel>
-        <Select value={selectedWorkId} onChange={(e) => { setSelectedWorkId(e.target.value); setUndoStack([]); setLastUndoLabel('') }}
-          sx={{ fontFamily: '"Noto Serif SC", serif' }}>
-          {adminWorkIds.map(wid => (
-            <MenuItem key={wid} value={wid} sx={{ fontFamily: '"Noto Serif SC", serif' }}>
-              {adminData.works[wid].title} — {adminData.works[wid].author || '未知'}
-            </MenuItem>
-          ))}
-        </Select>
-      </FormControl>
-
-      {selectedWork && (
-        <>
-          {/* Toolbar */}
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2, flexWrap: 'wrap', gap: 1 }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+      {adminWorks.map(w => (
+        <Paper key={w.id} variant="outlined" sx={{ p: 2, mb: 1, bgcolor: '#FDF8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Box>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
               <Typography variant="body2" sx={{ fontFamily: '"Noto Serif SC", serif', fontWeight: 600, color: '#2C1810' }}>
-                {selectedWork.title}
+                {w.title}
               </Typography>
-              <Typography variant="caption" sx={{ color: '#2C1810', opacity: 0.5 }}>
-                {selectedWork.author || ''} · {rawChapters.length} 章
-              </Typography>
-              {selectedWork.epubSource && <Chip label="EPUB" size="small" sx={{ bgcolor: '#D4A843', color: '#2C1810', fontSize: 9, height: 18 }} />}
+              {w.epubSource && <Chip label="EPUB" size="small" sx={{ bgcolor: '#D4A843', color: '#2C1810', fontSize: 10, height: 18 }} />}
             </Box>
-            <Box sx={{ display: 'flex', gap: 0.5, alignItems: 'center' }}>
-              {undoStack.length > 0 && (
-                <Button size="small" onClick={handleUndo} startIcon={<UndoIcon />}
-                  sx={{ color: '#C41E3A', fontFamily: '"Noto Serif SC", serif', fontSize: 11, mr: 1 }}>
-                  撤销{lastUndoLabel ? `(${lastUndoLabel})` : ''}
-                </Button>
-              )}
-              {selectedWork._isNew && (
-                <Button size="small" onClick={handleWorkMeta} sx={{ color: '#C41E3A', fontFamily: '"Noto Serif SC", serif', fontSize: 12 }}>修改信息</Button>
-              )}
-              <Button size="small" onClick={() => handleAddChapter(null)} startIcon={<AddIcon />} sx={{ color: '#C41E3A', fontFamily: '"Noto Serif SC", serif' }}>添加章节</Button>
-              <IconButton size="small" onClick={() => setTocOpen(true)} sx={{ color: '#8B0000' }}><TocIcon /></IconButton>
-              <Button size="small" onClick={handleDeleteWork} color="error" startIcon={<DeleteIcon />}
-                sx={{ fontFamily: '"Noto Serif SC", serif', fontSize: 12 }}>删除</Button>
-            </Box>
+            <Typography variant="caption" sx={{ color: '#2C1810', opacity: 0.5 }}>
+              {w.author || '未知作者'} · {Object.keys(w.chapters || {}).length} 章
+              · 创建于 {new Date(w.lastEdited).toLocaleString('zh-CN')}
+            </Typography>
           </Box>
-
-          {/* Continuous content document */}
-          <Paper variant="outlined" sx={{ p: 4, bgcolor: '#FDF8F0', minHeight: '55vh', maxHeight: '65vh', overflowY: 'auto', borderRadius: 2 }}>
-            {flatChapters.length === 0 ? (
-              <Typography sx={{ fontFamily: '"Noto Serif SC", serif', color: '#2C1810', opacity: 0.4, textAlign: 'center', mt: 4 }}>
-                尚无章节，点击"添加章节"开始编辑
-              </Typography>
-            ) : (
-              flatChapters.map((ch) => {
-                const savedContent = useRef(ch.content)
-                return (
-                  <Box key={ch.id} ref={el => { contentRefs.current[ch.id] = el }} sx={{ mb: 4, '&:last-child': { mb: 0 } }}>
-                    {/* Title */}
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 1.5, ml: ch._depth * 2 }}>
-                      {editingTitleId === ch.id ? (
-                        <TextField fullWidth size="small" value={editTitleValue}
-                          onChange={(e) => setEditTitleValue(e.target.value)}
-                          onBlur={() => handleTitleEditSave(ch.id)}
-                          onKeyDown={(e) => { if (e.key === 'Enter') handleTitleEditSave(ch.id) }}
-                          autoFocus
-                          InputProps={{ sx: { fontFamily: '"Noto Serif SC", serif', fontWeight: 700, fontSize: ch._depth > 0 ? 14 : 16, color: ch._depth > 0 ? '#555' : '#8B0000' } }}
-                          sx={{ '& .MuiOutlinedInput-root': { '& fieldset': { borderColor: '#C41E3A' } } }} />
-                      ) : (
-                        <Typography onClick={() => handleTitleEditStart(ch)}
-                          sx={{
-                            flex: 1, fontFamily: '"Noto Serif SC", serif', fontWeight: ch._depth > 0 ? 600 : 700,
-                            fontSize: ch._depth > 0 ? 14 : 16, color: ch._depth > 0 ? '#555' : '#8B0000',
-                            cursor: 'pointer', py: 0.5, px: 1, borderRadius: 1,
-                            border: '1px solid transparent', '&:hover': { borderColor: '#E8DDD0', bgcolor: '#FFF8F0' }
-                          }}>
-                          {ch.title}
-                        </Typography>
-                      )}
-                    </Box>
-                    {/* Content */}
-                    <textarea
-                      value={ch.content}
-                      onChange={(e) => handleContentChange(ch.id, e.target.value)}
-                      placeholder="..."
-                      style={{
-                        width: '100%', minHeight: 80, padding: '8px 12px', fontFamily: '"Noto Serif SC", serif',
-                        fontSize: 14, lineHeight: 2.0, border: 'none', resize: 'vertical', outline: 'none',
-                        background: 'transparent', color: '#2C1810',
-                      }}
-                      onFocus={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.6)'; savedContent.current = e.currentTarget.value }}
-                      onBlur={e => {
-                        e.currentTarget.style.background = 'transparent'
-                        handleContentBlurSave(ch.id, savedContent.current, e.currentTarget.value)
-                      }}
-                    />
-                  </Box>
-                )
-              })
-            )}
-          </Paper>
-
-          <Typography variant="caption" sx={{ display: 'block', mt: 1, textAlign: 'center', color: '#2C1810', opacity: 0.4, fontFamily: '"Noto Serif SC", serif' }}>
-            点击标题可编辑 · 左侧目录按钮管理章节层级 · 误操作可用撤销恢复
-          </Typography>
-        </>
-      )}
-
-      {/* TOC Drawer (left) - matching Read.jsx style */}
-      <Drawer anchor="left" open={tocOpen} onClose={() => setTocOpen(false)}>
-        <Box sx={{ width: 300, p: 2, bgcolor: '#FDF8F0', height: '100%', overflow: 'auto' }}>
-          <div className="flex items-center justify-between mb-3">
-            <Typography variant="h6" sx={{ fontFamily: '"Noto Serif SC", serif', color: '#8B0000' }}>章节目录</Typography>
-            <IconButton size="small" onClick={() => setTocOpen(false)}><CloseIcon fontSize="small" /></IconButton>
-          </div>
-          <Typography variant="caption" sx={{ fontFamily: '"Noto Serif SC", serif', color: '#2C1810', opacity: 0.5, display: 'block', mb: 2 }}>
-            {selectedWork?.title || ''} · {rawChapters.length} 章
-          </Typography>
-          <List disablePadding>
-            {(() => {
-              const TocItem = ({ node, depth }) => {
-                const hasChildren = node.children && node.children.length > 0
-                const isCollapsed = collapsedToc[node.id]
-                return (
-                  <React.Fragment key={node.id}>
-                    <ListItemButton
-                      onClick={() => scrollToChapter(node.id)}
-                      selected={false}
-                      sx={{
-                        pl: 1 + depth * 2.5, py: 0.6, borderRadius: 1, mb: 0.25,
-                        '&:hover': { bgcolor: '#F5F0E8' },
-                        borderLeft: '3px solid transparent',
-                      }}>
-                      {hasChildren ? (
-                        <IconButton size="small" onClick={(e) => { e.stopPropagation(); setCollapsedToc(prev => ({ ...prev, [node.id]: !prev[node.id] })) }}
-                          sx={{ mr: 0.5, p: 0, color: '#8B0000' }}>
-                          {isCollapsed ? <ExpandMoreIcon sx={{ fontSize: 16 }} /> : <ExpandLessIcon sx={{ fontSize: 16 }} />}
-                        </IconButton>
-                      ) : (
-                        <Box sx={{ width: 20, mr: 0.5 }} />
-                      )}
-                      <ListItemText primary={node.title}
-                        primaryTypographyProps={{
-                          fontFamily: '"Noto Serif SC", serif',
-                          fontSize: depth > 0 ? 13 : 14,
-                          sx: { color: depth > 0 ? '#555' : '#2C1810', fontWeight: (!hasChildren || depth > 0) ? 400 : 600 }
-                        }} />
-                      {hasChildren && (
-                        <Typography variant="caption" sx={{ color: '#999', fontFamily: '"Noto Serif SC", serif', mr: 1 }}>{node.children.length}</Typography>
-                      )}
-                      {/* Indent / Outdent */}
-                      <Box sx={{ display: 'flex', gap: 0.5, mr: 0.5 }}>
-                        <IconButton size="small" onClick={(e) => { e.stopPropagation(); handleIndent(node.id) }}
-                          disabled={node.parentId}
-                          sx={{ p: 0, color: node.parentId ? '#ddd' : '#888' }}>
-                          <ChevronRightIcon sx={{ fontSize: 18 }} />
-                        </IconButton>
-                        <IconButton size="small" onClick={(e) => { e.stopPropagation(); handleOutdent(node.id) }}
-                          disabled={!node.parentId}
-                          sx={{ p: 0, color: node.parentId ? '#888' : '#ddd' }}>
-                          <ChevronLeftIcon sx={{ fontSize: 18 }} />
-                        </IconButton>
-                      </Box>
-                      {/* Delete */}
-                      <IconButton size="small" onClick={(e) => {
-                        e.stopPropagation()
-                        if (window.confirm(`删除「${node.title}」？文本将合并到上一章节。`)) handleDeleteChapter(node.id)
-                      }}
-                        sx={{ p: 0, color: '#ccc', '&:hover': { color: '#C41E3A' }, ml: 0.5 }}>
-                        <DeleteIcon sx={{ fontSize: 16 }} />
-                      </IconButton>
-                    </ListItemButton>
-                    {hasChildren && !isCollapsed && node.children.map(child => (
-                      <TocItem key={child.id} node={child} depth={depth + 1} />
-                    ))}
-                  </React.Fragment>
-                )
-              }
-              return chapterTree.map(node => <TocItem key={node.id} node={node} depth={0} />)
-            })()}
-          </List>
-          <Box sx={{ mt: 2, pt: 1, borderTop: '1px solid #E8DDD0' }}>
-            <Button fullWidth size="small" startIcon={<AddIcon />} onClick={() => { handleAddChapter(null); setTocOpen(false) }}
-              sx={{ fontFamily: '"Noto Serif SC", serif', color: '#C41E3A' }}>
-              添加顶层章节
-            </Button>
-          </Box>
-        </Box>
-      </Drawer>
+          <Button size="small" color="error" startIcon={<DeleteIcon />}
+            onClick={() => handleTrash(w.id)}
+            sx={{ fontFamily: '"Noto Serif SC", serif', fontSize: 12, flexShrink: 0 }}>
+            删除
+          </Button>
+        </Paper>
+      ))}
     </Box>
   )
 }
@@ -751,9 +713,28 @@ function ContentEditorTab() {
 // ============================================================
 function TrashTab() {
   const { getTrash, restoreWork, purgeWork } = useAdmin()
+  const { getAnnotationTrash, restoreAnnotationTrash, purgeAnnotationTrash, getWork } = useApp()
   const [trash, setTrash] = useState(() => getTrash())
+  const [annoTrash, setAnnoTrash] = useState([])
+  const [trashTab, setTrashTab] = useState(0)
 
   const refresh = () => setTrash(getTrash())
+  const refreshAnnos = useCallback(() => {
+    setAnnoTrash(getAnnotationTrash().sort((a, b) => (b.trashedAt || 0) - (a.trashedAt || 0)))
+  }, [getAnnotationTrash])
+
+  useEffect(() => { refreshAnnos() }, [refreshAnnos])
+
+  const formatTime = (ts) => {
+    if (!ts) return ''
+    const d = new Date(ts)
+    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`
+  }
+
+  const truncate = (text, len = 80) => {
+    if (!text) return ''
+    return text.length > len ? text.slice(0, len) + '...' : text
+  }
 
   const handleRestore = (workId) => {
     if (restoreWork(workId)) refresh()
@@ -767,49 +748,141 @@ function TrashTab() {
   }
 
   const handlePurgeAll = () => {
-    if (!window.confirm('彻底清空回收站？所有著作将被永久删除。')) return
+    if (!window.confirm('彻底清空著作回收站？此操作不可恢复。')) return
     trash.forEach(w => purgeWork(w.id))
     refresh()
   }
 
+  const handleRestoreAnno = (id) => {
+    if (restoreAnnotationTrash(id)) refreshAnnos()
+  }
+
+  const handlePurgeAnno = (id) => {
+    const a = annoTrash.find(t => t.id === id)
+    if (!window.confirm(`彻底删除批注？此操作不可恢复。`)) return
+    purgeAnnotationTrash(id)
+    refreshAnnos()
+  }
+
+  const handlePurgeAllAnnos = () => {
+    if (!window.confirm('彻底清空批注回收站？此操作不可恢复。')) return
+    annoTrash.forEach(a => purgeAnnotationTrash(a.id))
+    refreshAnnos()
+  }
+
   return (
     <Box>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-        <Typography variant="subtitle1" sx={{ fontFamily: '"Noto Serif SC", serif', color: '#8B0000', fontWeight: 600 }}>
-          回收站 ({trash.length})
-        </Typography>
-        {trash.length > 0 && (
-          <Button size="small" onClick={handlePurgeAll} color="error" startIcon={<DeleteForeverIcon />}
-            sx={{ fontFamily: '"Noto Serif SC", serif', fontSize: 12 }}>清空回收站</Button>
-        )}
-      </Box>
+      <Tabs value={trashTab} onChange={(_, v) => setTrashTab(v)}
+        sx={{
+          mb: 2, borderBottom: 1, borderColor: 'divider',
+          '& .MuiTab-root': { fontFamily: '"Noto Serif SC", serif', textTransform: 'none', fontSize: 13, minHeight: 40 },
+          '& .Mui-selected': { color: '#C41E3A' },
+          '& .MuiTabs-indicator': { bgcolor: '#C41E3A' },
+        }}>
+        <Tab label={`著作回收站 (${trash.length})`} />
+        <Tab label={`批注回收站 (${annoTrash.length})`} />
+      </Tabs>
 
-      {trash.length === 0 ? (
-        <Paper variant="outlined" sx={{ p: 4, textAlign: 'center', bgcolor: '#FDF8F0' }}>
-          <Typography sx={{ fontFamily: '"Noto Serif SC", serif', color: '#2C1810', opacity: 0.4 }}>
-            回收站为空
-          </Typography>
-        </Paper>
-      ) : (
-        trash.map(w => (
-          <Paper key={w.id} variant="outlined" sx={{ p: 2, mb: 1, bgcolor: '#FDF8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Box>
-              <Typography variant="body2" sx={{ fontFamily: '"Noto Serif SC", serif', fontWeight: 600, color: '#2C1810' }}>
-                {w.title}
+      {trashTab === 0 && (
+        <>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
+            <Typography variant="subtitle1" sx={{ fontFamily: '"Noto Serif SC", serif', color: '#8B0000', fontWeight: 600 }}>
+              已删除的著作
+            </Typography>
+            {trash.length > 0 && (
+              <Button size="small" onClick={handlePurgeAll} color="error" startIcon={<DeleteForeverIcon />}
+                sx={{ fontFamily: '"Noto Serif SC", serif', fontSize: 12 }}>清空</Button>
+            )}
+          </Box>
+
+          {trash.length === 0 ? (
+            <Paper variant="outlined" sx={{ p: 4, textAlign: 'center', bgcolor: '#FDF8F0' }}>
+              <Typography sx={{ fontFamily: '"Noto Serif SC", serif', color: '#2C1810', opacity: 0.4 }}>
+                回收站为空
               </Typography>
-              <Typography variant="caption" sx={{ color: '#2C1810', opacity: 0.5 }}>
-                {w.author || '未知作者'} · {Object.keys(w.chapters || {}).length} 章
-                · 删除于 {new Date(w.trashedAt).toLocaleString('zh-CN')}
+            </Paper>
+          ) : (
+            trash.map(w => (
+              <Paper key={w.id} variant="outlined" sx={{ p: 2, mb: 1, bgcolor: '#FDF8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Box>
+                  <Typography variant="body2" sx={{ fontFamily: '"Noto Serif SC", serif', fontWeight: 600, color: '#2C1810' }}>
+                    {w.title}
+                  </Typography>
+                  <Typography variant="caption" sx={{ color: '#2C1810', opacity: 0.5 }}>
+                    {w.author || '未知作者'} · {Object.keys(w.chapters || {}).length} 章
+                    · 删除于 {formatTime(w.trashedAt)}
+                  </Typography>
+                </Box>
+                <Box sx={{ display: 'flex', gap: 0.5 }}>
+                  <Button size="small" onClick={() => handleRestore(w.id)} startIcon={<RestoreIcon />}
+                    sx={{ color: '#C41E3A', fontFamily: '"Noto Serif SC", serif', fontSize: 12 }}>恢复</Button>
+                  <Button size="small" onClick={() => handlePurge(w.id)} startIcon={<DeleteForeverIcon />}
+                    sx={{ color: '#999', fontFamily: '"Noto Serif SC", serif', fontSize: 12 }}>彻底删除</Button>
+                </Box>
+              </Paper>
+            ))
+          )}
+        </>
+      )}
+
+      {trashTab === 1 && (
+        <>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
+            <Typography variant="subtitle1" sx={{ fontFamily: '"Noto Serif SC", serif', color: '#8B0000', fontWeight: 600 }}>
+              已删除的批注
+            </Typography>
+            {annoTrash.length > 0 && (
+              <Button size="small" onClick={handlePurgeAllAnnos} color="error" startIcon={<DeleteForeverIcon />}
+                sx={{ fontFamily: '"Noto Serif SC", serif', fontSize: 12 }}>清空</Button>
+            )}
+          </Box>
+
+          {annoTrash.length === 0 ? (
+            <Paper variant="outlined" sx={{ p: 4, textAlign: 'center', bgcolor: '#FDF8F0' }}>
+              <Typography sx={{ fontFamily: '"Noto Serif SC", serif', color: '#2C1810', opacity: 0.4 }}>
+                回收站为空
               </Typography>
-            </Box>
-            <Box sx={{ display: 'flex', gap: 0.5 }}>
-              <Button size="small" onClick={() => handleRestore(w.id)} startIcon={<RestoreIcon />}
-                sx={{ color: '#C41E3A', fontFamily: '"Noto Serif SC", serif', fontSize: 12 }}>恢复</Button>
-              <Button size="small" onClick={() => handlePurge(w.id)} startIcon={<DeleteForeverIcon />}
-                sx={{ color: '#999', fontFamily: '"Noto Serif SC", serif', fontSize: 12 }}>彻底删除</Button>
-            </Box>
-          </Paper>
-        ))
+            </Paper>
+          ) : (
+            annoTrash.map(a => {
+              const work = getWork(a.workId)
+              return (
+                <Paper key={a.id} variant="outlined" sx={{ p: 2, mb: 1, bgcolor: '#FDF8F0' }}>
+                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                    <Box sx={{ flex: 1 }}>
+                      <Typography variant="body2" sx={{
+                        fontFamily: '"Noto Serif SC", serif', color: '#2C1810',
+                        bgcolor: 'rgba(196,30,58,0.05)', p: 1, borderRadius: 1,
+                        mb: 1, fontStyle: 'italic', lineHeight: 1.5, fontSize: 13
+                      }}>
+                        {truncate(a.selectedText || a.comment || '无内容', 100)}
+                      </Typography>
+                      <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
+                        {work && (
+                          <Chip icon={<AutoStoriesIcon sx={{ fontSize: 14 }} />} label={work.title}
+                            size="small" sx={{ fontFamily: '"Noto Serif SC", serif', fontSize: 11, height: 24 }} />
+                        )}
+                        {(a.tags || []).map(t => (
+                          <Chip key={t} label={t} size="small" variant="outlined"
+                            sx={{ fontFamily: '"Noto Serif SC", serif', fontSize: 10, height: 22 }} />
+                        ))}
+                      </Box>
+                      <Typography variant="caption" sx={{ color: '#2C1810', opacity: 0.5, display: 'block', mt: 0.5 }}>
+                        删除于 {formatTime(a.trashedAt)}
+                      </Typography>
+                    </Box>
+                    <Box sx={{ display: 'flex', gap: 0.5, ml: 1, flexShrink: 0 }}>
+                      <Button size="small" onClick={() => handleRestoreAnno(a.id)} startIcon={<RestoreIcon />}
+                        sx={{ color: '#C41E3A', fontFamily: '"Noto Serif SC", serif', fontSize: 12 }}>恢复</Button>
+                      <Button size="small" onClick={() => handlePurgeAnno(a.id)} startIcon={<DeleteForeverIcon />}
+                        sx={{ color: '#999', fontFamily: '"Noto Serif SC", serif', fontSize: 12 }}>彻底删除</Button>
+                    </Box>
+                  </Box>
+                </Paper>
+              )
+            })
+          )}
+        </>
       )}
     </Box>
   )
@@ -819,32 +892,16 @@ function TrashTab() {
 // Admin Login
 // ============================================================
 function AdminLogin({ onLogin }) {
-  const [account, setAccount] = useState('')
   const [password, setPassword] = useState('')
-  const [confirmPassword, setConfirmPassword] = useState('')
   const [error, setError] = useState('')
-
-  const storedAuth = () => {
-    try { return JSON.parse(localStorage.getItem(AUTH_KEY)) } catch { return null }
-  }
-  const isFirstTime = !storedAuth()
 
   const handleSubmit = (e) => {
     e.preventDefault()
     setError('')
-    if (!account.trim() || !password.trim()) { setError('账号和密码不能为空'); return }
-    if (isFirstTime) {
-      if (password !== confirmPassword) { setError('两次密码不一致'); return }
-      if (password.length < 4) { setError('密码至少4位'); return }
-      localStorage.setItem(AUTH_KEY, JSON.stringify({ account: account.trim(), password: password.trim() }))
+    if (password === ADMIN_PASSWORD) {
       onLogin()
     } else {
-      const stored = storedAuth()
-      if (account.trim() === stored.account && password === stored.password) {
-        onLogin()
-      } else {
-        setError('账号或密码错误')
-      }
+      setError('密码错误')
     }
   }
 
@@ -854,23 +911,17 @@ function AdminLogin({ onLogin }) {
         管理后台
       </Typography>
       <Typography variant="body2" sx={{ fontFamily: '"Noto Serif SC", serif', color: '#2C1810', mb: 3, textAlign: 'center', opacity: 0.7 }}>
-        {isFirstTime ? '首次使用，请设置管理员账号和密码' : '请输入管理员账号和密码'}
+        请输入管理员密码
       </Typography>
       <form onSubmit={handleSubmit}>
-        <TextField fullWidth label="账号" value={account} onChange={(e) => setAccount(e.target.value)}
-          autoFocus sx={{ mb: 2, '& .MuiInputBase-root': { fontFamily: '"Noto Serif SC", serif' } }} />
         <TextField fullWidth label="密码" type="password" value={password}
           onChange={(e) => setPassword(e.target.value)}
+          autoFocus
           sx={{ mb: 2, '& .MuiInputBase-root': { fontFamily: '"Noto Serif SC", serif' } }} />
-        {isFirstTime && (
-          <TextField fullWidth label="确认密码" type="password" value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            sx={{ mb: 2, '& .MuiInputBase-root': { fontFamily: '"Noto Serif SC", serif' } }} />
-        )}
         {error && <Alert severity="error" sx={{ mb: 2, fontFamily: '"Noto Serif SC", serif' }}>{error}</Alert>}
         <Button type="submit" fullWidth variant="contained"
           sx={{ bgcolor: '#C41E3A', fontFamily: '"Noto Serif SC", serif', py: 1.2, '&:hover': { bgcolor: '#8B0000' } }}>
-          {isFirstTime ? '设置并进入' : '登录'}
+          进入管理后台
         </Button>
       </form>
     </Box>
@@ -905,12 +956,12 @@ export default function AdminPage() {
           '& .Mui-selected': { color: '#C41E3A' },
           '& .MuiTabs-indicator': { bgcolor: '#C41E3A' } }}>
         <Tab label="EPUB 导入" />
-        <Tab label="内容编辑" />
+        <Tab label="著作管理" />
         <Tab label="回收站" icon={<RestoreFromTrashIcon fontSize="small" />} iconPosition="start" />
       </Tabs>
 
       {tab === 0 && <EpubImportTab />}
-      {tab === 1 && <ContentEditorTab />}
+      {tab === 1 && <WorksManageTab />}
       {tab === 2 && <TrashTab />}
     </Box>
   )

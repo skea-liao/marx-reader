@@ -1,13 +1,30 @@
-import React from 'react'
+import React, { useMemo } from 'react'
 import { Link } from 'react-router-dom'
-import { Card, CardContent, Typography, Chip } from '@mui/material'
+import { Card, CardContent, Typography, Chip, Box, Tooltip } from '@mui/material'
 import { useApp } from '../store/AppContext'
 import BookmarkIcon from '@mui/icons-material/Bookmark'
 import BookmarkBorderIcon from '@mui/icons-material/BookmarkBorder'
+import NotesIcon from '@mui/icons-material/Notes'
+import EditNoteIcon from '@mui/icons-material/EditNote'
+import BarChartIcon from '@mui/icons-material/BarChart'
 
 export default function BookCard({ work }) {
-  const { isBookmarked, addBookmark, removeBookmark } = useApp()
+  const { isBookmarked, addBookmark, removeBookmark, annotations, notes, readingProgress } = useApp()
   const bookmarked = isBookmarked(work.id)
+
+  const annCount = useMemo(() =>
+    annotations.filter(a => a.workId === work.id).length,
+    [annotations, work.id]
+  )
+
+  const noteCount = useMemo(() =>
+    notes.filter(n => n.workId === work.id).length,
+    [notes, work.id]
+  )
+
+  const progress = readingProgress[work.id] || 0
+  const totalChapters = (work.chapters || []).length
+  const progressPct = totalChapters > 0 ? Math.round((progress / totalChapters) * 100) : 0
 
   const handleBookmark = (e) => {
     e.preventDefault()
@@ -19,13 +36,28 @@ export default function BookCard({ work }) {
     }
   }
 
-  const categoryColors = {
-    "哲学": "#8B0000",
-    "政治": "#C41E3A",
-    "军事": "#2C1810",
-    "经济": "#D4A843",
-    "文艺": "#C41E3A",
-  }
+  const categoryColors = useMemo(() => {
+    const defaultColors = {
+      "哲学": "#8B0000",
+      "政治": "#C41E3A",
+      "军事": "#2C1810",
+      "经济": "#D4A843",
+      "文艺": "#C41E3A",
+    }
+    try {
+      const saved = localStorage.getItem('marx_categories')
+      if (saved) {
+        const arr = JSON.parse(saved)
+        if (Array.isArray(arr)) {
+          const palette = ['#8B0000', '#C41E3A', '#2C1810', '#D4A843', '#C41E3A', '#1A5276', '#7D3C98', '#1E8449', '#B9770E', '#283747']
+          const map = {}
+          arr.forEach((c, i) => { map[c] = defaultColors[c] || palette[i % palette.length] })
+          return map
+        }
+      }
+    } catch (_) {}
+    return defaultColors
+  }, [])
 
   return (
     <Link to={`/read/${work.id}`} className="block no-underline">
@@ -87,6 +119,33 @@ export default function BookCard({ work }) {
               fontSize: 11,
               height: 22,
             }} />
+
+          {(annCount > 0 || noteCount > 0) && (
+            <Box sx={{ display: 'flex', gap: 0.5, mt: 1.5, flexWrap: 'wrap' }}>
+              {annCount > 0 && (
+                <Tooltip title={`${annCount} 条批注`}>
+                  <Chip icon={<NotesIcon sx={{ fontSize: 12 }} />}
+                    label={annCount} size="small"
+                    sx={{ fontFamily: '"Noto Serif SC", serif', fontSize: 10, height: 20, bgcolor: '#F5F0E8', color: '#C41E3A' }} />
+                </Tooltip>
+              )}
+              {noteCount > 0 && (
+                <Tooltip title={`${noteCount} 条笔记`}>
+                  <Chip icon={<EditNoteIcon sx={{ fontSize: 12 }} />}
+                    label={noteCount} size="small"
+                    sx={{ fontFamily: '"Noto Serif SC", serif', fontSize: 10, height: 20, bgcolor: '#F5F0E8', color: '#8B0000' }} />
+                </Tooltip>
+              )}
+              {progressPct > 0 && progressPct < 100 && (
+                <Tooltip title={`阅读进度 ${progressPct}%`}>
+                  <Chip icon={<BarChartIcon sx={{ fontSize: 12 }} />}
+                    label={`${progressPct}%`} size="small"
+                    sx={{ fontFamily: '"Noto Serif SC", serif', fontSize: 10, height: 20, bgcolor: '#F5F0E8', color: '#D4A843' }} />
+                </Tooltip>
+              )}
+            </Box>
+          )}
+
           <Typography variant="body2" sx={{
             mt: 1.5,
             fontFamily: '"Noto Sans SC", sans-serif',

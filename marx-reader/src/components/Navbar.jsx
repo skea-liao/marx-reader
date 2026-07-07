@@ -4,33 +4,36 @@ import {
   AppBar, Toolbar, Typography, IconButton, Drawer, List, ListItemButton,
   ListItemIcon, ListItemText, Box, Avatar, Menu, MenuItem, Divider,
   Dialog, DialogTitle, DialogContent, DialogActions, TextField, Button,
+  DialogContentText, Alert, CircularProgress,
 } from '@mui/material'
 import MenuIcon from '@mui/icons-material/Menu'
 import HomeIcon from '@mui/icons-material/Home'
 import LibraryBooksIcon from '@mui/icons-material/LibraryBooks'
-import BookmarkIcon from '@mui/icons-material/Bookmark'
 import ForumIcon from '@mui/icons-material/Forum'
 import SearchIcon from '@mui/icons-material/Search'
 import LoginIcon from '@mui/icons-material/Login'
 import LogoutIcon from '@mui/icons-material/Logout'
 import NotesIcon from '@mui/icons-material/Notes'
+import BarChartIcon from '@mui/icons-material/BarChart'
 import SettingsIcon from '@mui/icons-material/Settings'
+import CloudIcon from '@mui/icons-material/Cloud'
+import SyncIcon from '@mui/icons-material/Sync'
 import { useApp } from '../store/AppContext'
 import { useAuth } from '../store/AuthContext'
+import * as gistSync from '../services/gistSync'
 
 const navItems = [
   { path: '/', label: '首页', icon: <HomeIcon /> },
   { path: '/library', label: '书库', icon: <LibraryBooksIcon /> },
   { path: '/annotations', label: '批注', icon: <NotesIcon /> },
-  { path: '/bookmarks', label: '书签', icon: <BookmarkIcon /> },
   { path: '/discuss', label: '讨论', icon: <ForumIcon /> },
-  { path: '/search', label: '搜索', icon: <SearchIcon /> },
+  { path: '/stats', label: '统计', icon: <BarChartIcon /> },
 ]
 
 const adminItem = { path: '/admin', label: '管理后台', icon: <SettingsIcon /> }
 
 export default function Navbar() {
-  const { displayName } = useApp()
+  const { displayName, gistSyncStatus, syncPullAndMerge } = useApp()
   const { currentUser, logout, updateNickname } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
@@ -39,6 +42,12 @@ export default function Navbar() {
   const [anchorEl, setAnchorEl] = useState(null)
   const [profileOpen, setProfileOpen] = useState(false)
   const [nameInput, setNameInput] = useState(currentUser?.nickname || '')
+
+  const [syncOpen, setSyncOpen] = useState(false)
+  const [syncToken, setSyncToken] = useState('')
+  const [syncChecking, setSyncChecking] = useState(false)
+  const [syncError, setSyncError] = useState('')
+  const [localStatus, setLocalStatus] = useState(gistSyncStatus)
 
   const handleProfileOpen = () => {
     setNameInput(currentUser?.nickname || '')
@@ -59,9 +68,63 @@ export default function Navbar() {
     navigate('/')
   }
 
+  const handleSyncOpen = () => {
+    const config = gistSync.getSyncConfig()
+    setSyncToken(config?.token || '')
+    setSyncError('')
+    setLocalStatus(gistSyncStatus)
+    // Already synced: show status summary instead of full input dialog
+    if (gistSyncStatus === 'synced') {
+      setSyncToken('')
+    }
+    setSyncOpen(true)
+  }
+
+  const handleSyncEnable = async () => {
+    if (!syncToken.trim()) {
+      setSyncError('请输入 GitHub Token')
+      return
+    }
+    setSyncChecking(true)
+    setSyncError('')
+    try {
+      const valid = await gistSync.checkToken(syncToken.trim())
+      if (!valid) {
+        setSyncError('Token 无效，请检查后重试')
+        setSyncChecking(false)
+        return
+      }
+      await gistSync.setupSync(syncToken.trim())
+      setLocalStatus('syncing')
+      await syncPullAndMerge()
+      setLocalStatus('synced')
+    } catch (e) {
+      setSyncError(e.message || '连接失败')
+    }
+    setSyncChecking(false)
+  }
+
+  const handleSyncDisable = () => {
+    gistSync.disableSync()
+    setLocalStatus('disabled')
+    setSyncToken('')
+  }
+
+  const handleSyncRefresh = async () => {
+    setLocalStatus('syncing')
+    setSyncError('')
+    try {
+      await syncPullAndMerge()
+      setLocalStatus('synced')
+    } catch (e) {
+      setSyncError(e.message || '同步失败')
+      setLocalStatus('error')
+    }
+  }
+
   return (
     <>
-      <AppBar position="sticky" sx={{ bgcolor: '#8B0000', fontFamily: '"Noto Serif SC", serif' }}>
+      <AppBar position="sticky" className="lg:hidden" sx={{ bgcolor: '#8B0000', fontFamily: '"Noto Serif SC", serif' }}>
         <Toolbar>
           <IconButton color="inherit" edge="start" onClick={() => setDrawerOpen(true)} sx={{ mr: 1 }}>
             <MenuIcon />
@@ -83,6 +146,10 @@ export default function Navbar() {
                 {item.label}
               </Button>
             ))}
+            <IconButton color="inherit" component={Link} to="/search" title="搜索"
+              sx={{ ml: 0.5 }}>
+              <SearchIcon />
+            </IconButton>
             <Button component={Link} to="/admin"
               sx={{
                 color: location.pathname === '/admin' ? '#D4A843' : 'rgba(255,255,255,0.6)',
@@ -96,6 +163,10 @@ export default function Navbar() {
 
           {currentUser ? (
             <>
+              <IconButton color="inherit" onClick={handleSyncOpen} title="云同步"
+                sx={{ mr: 0.5 }}>
+                <SyncIcon sx={{ color: localStatus === 'synced' ? '#4CAF50' : 'rgba(255,255,255,0.7)', fontSize: 22 }} />
+              </IconButton>
               <IconButton color="inherit" onClick={(e) => setAnchorEl(e.currentTarget)}>
                 <Avatar sx={{ bgcolor: '#D4A843', width: 32, height: 32, fontSize: 14, fontFamily: '"Noto Serif SC", serif' }}>
                   {displayName[0]}
@@ -119,7 +190,66 @@ export default function Navbar() {
                   退出登录
                 </MenuItem>
               </Menu>
+      <Dialog open={syncOpen} onClose={() => setSyncOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle sx={{ fontFamily: '"Noto Serif SC", serif', color: '#2C1810' }}>GitHub Gist 云同步</DialogTitle>
+        <DialogContent>
+          {localStatus === 'disabled' || localStatus === 'pending' ? (
+            <>
+              <DialogContentText sx={{ fontFamily: '"Noto Serif SC", serif', mb: 2, color: '#2C1810', opacity: 0.7 }}>
+                输入 GitHub Personal Access Token 启用云同步。Token 仅需 gist 权限。
+              </DialogContentText>
+              <TextField
+                autoFocus
+                fullWidth
+                value={syncToken}
+                onChange={(e) => setSyncToken(e.target.value)}
+                placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
+                sx={{ '& .MuiInputBase-root': { fontFamily: 'monospace', fontSize: 13 } }}
+              />
+              {syncError && (
+                <Alert severity="error" sx={{ mt: 1.5, fontFamily: '"Noto Serif SC", serif' }}>{syncError}</Alert>
+              )}
+              <Box sx={{ display: 'flex', gap: 1, mt: 2 }}>
+                <Button onClick={() => setSyncOpen(false)} sx={{ fontFamily: '"Noto Serif SC", serif' }}>取消</Button>
+                <Button onClick={handleSyncEnable} variant="contained" disabled={syncChecking}
+                  sx={{ bgcolor: '#1976D2', fontFamily: '"Noto Serif SC", serif', '&:hover': { bgcolor: '#1565C0' } }}>
+                  {syncChecking ? <CircularProgress size={18} sx={{ color: '#fff', mr: 1 }} /> : null}
+                  启用同步
+                </Button>
+              </Box>
             </>
+          ) : localStatus === 'synced' ? (
+            <>
+              <Alert severity="success" icon={false} sx={{ fontFamily: '"Noto Serif SC", serif', mb: 2, display: 'flex', alignItems: 'center' }}>
+                数据已通过 GitHub Gist 自动同步。每次操作后自动保存，打开页面自动拉取。
+              </Alert>
+              <Box sx={{ display: 'flex', gap: 1 }}>
+                <Button onClick={handleSyncRefresh}
+                  startIcon={<SyncIcon />}
+                  variant="outlined" sx={{ fontFamily: '"Noto Serif SC", serif', borderColor: '#1976D2', color: '#1976D2' }}>手动同步</Button>
+                <Button onClick={() => { setSyncToken(''); setLocalStatus('disabled') }}
+                  variant="outlined" color="error" sx={{ fontFamily: '"Noto Serif SC", serif' }}>修改设置</Button>
+                <Button onClick={() => setSyncOpen(false)} sx={{ fontFamily: '"Noto Serif SC", serif', ml: 'auto' }}>关闭</Button>
+              </Box>
+            </>
+          ) : (
+            <>
+              <Alert severity="info" sx={{ fontFamily: '"Noto Serif SC", serif', mb: 2 }}>
+                同步状态异常，请检查网络或重新设置
+              </Alert>
+              <Box sx={{ display: 'flex', gap: 1 }}>
+                <Button onClick={handleSyncRefresh} disabled={localStatus === 'syncing'}
+                  startIcon={<SyncIcon />}
+                  variant="outlined" sx={{ fontFamily: '"Noto Serif SC", serif', borderColor: '#1976D2', color: '#1976D2' }}>重试</Button>
+                <Button onClick={handleSyncDisable} variant="outlined" color="error" sx={{ fontFamily: '"Noto Serif SC", serif' }}>关闭同步</Button>
+                <Button onClick={() => setSyncOpen(false)} sx={{ fontFamily: '"Noto Serif SC", serif', ml: 'auto' }}>关闭</Button>
+              </Box>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+    </>
           ) : (
             <Button component={Link} to="/auth" state={{ from: location.pathname }}
               startIcon={<LoginIcon />}
@@ -156,6 +286,15 @@ export default function Navbar() {
               </ListItemButton>
             ))}
             <Divider sx={{ borderColor: 'rgba(212,168,67,0.3)', my: 1 }} />
+            <ListItemButton component={Link} to="/search" onClick={() => setDrawerOpen(false)}
+              selected={location.pathname === '/search'}
+              sx={{
+                '&.Mui-selected': { bgcolor: '#C41E3A', '&:hover': { bgcolor: '#C41E3A' } },
+                '&:hover': { bgcolor: 'rgba(196,30,58,0.3)' }
+              }}>
+              <ListItemIcon sx={{ color: '#D4A843' }}><SearchIcon /></ListItemIcon>
+              <ListItemText primary="搜索" sx={{ '& .MuiListItemText-primary': { fontFamily: '"Noto Serif SC", serif', color: '#F5F0E8' } }} />
+            </ListItemButton>
             <ListItemButton component={Link} to="/admin" onClick={() => setDrawerOpen(false)}
               selected={location.pathname === '/admin'}
               sx={{
@@ -164,6 +303,16 @@ export default function Navbar() {
               }}>
               <ListItemIcon sx={{ color: '#D4A843' }}><SettingsIcon /></ListItemIcon>
               <ListItemText primary="管理后台" sx={{ '& .MuiListItemText-primary': { fontFamily: '"Noto Serif SC", serif', color: '#F5F0E8' } }} />
+            </ListItemButton>
+            <Divider sx={{ borderColor: 'rgba(212,168,67,0.3)', my: 1 }} />
+            <ListItemButton onClick={() => { setDrawerOpen(false); handleSyncOpen() }}
+              sx={{ '&:hover': { bgcolor: 'rgba(33,150,243,0.3)' } }}>
+              <ListItemIcon sx={{ color: localStatus === 'synced' ? '#4CAF50' : 'rgba(212,168,67,0.6)' }}>
+                <CloudIcon />
+              </ListItemIcon>
+              <ListItemText
+                primary={localStatus === 'synced' ? '已同步' : '云同步'}
+                sx={{ '& .MuiListItemText-primary': { fontFamily: '"Noto Serif SC", serif', color: '#F5F0E8', fontSize: 14 } }} />
             </ListItemButton>
             {currentUser ? (
               <ListItemButton onClick={handleLogout}>
