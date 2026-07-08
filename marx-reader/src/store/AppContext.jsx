@@ -416,54 +416,32 @@ export function AppProvider({ children }) {
       const remoteData = await gistSync.pullFromGist()
       if (!remoteData) return
 
-      if (remoteData.annotations?.length) {
-        setAnnotations(prev => {
-          const map = new Map()
-          prev.forEach(a => map.set(a.id, a))
-          remoteData.annotations.forEach(a => { map.set(a.id, a) })
-          return Array.from(map.values()).sort((a, b) =>
-            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-        })
+      if (remoteData.annotations) {
+        setAnnotations(remoteData.annotations.length
+          ? remoteData.annotations.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+          : [])
       }
-      if (remoteData.bookmarks?.length) {
-        setBookmarks(prev => {
-          const map = new Map()
-          prev.forEach(b => map.set(b.workId, b))
-          remoteData.bookmarks.forEach(b => { map.set(b.workId, b) })
-          return Array.from(map.values())
-        })
+      if (remoteData.bookmarks) {
+        setBookmarks(remoteData.bookmarks || [])
       }
-      if (remoteData.notes?.length) {
-        setNotes(prev => {
-          const map = new Map()
-          prev.forEach(n => map.set(n.id, n))
-          remoteData.notes.forEach(n => { map.set(n.id, n) })
-          return Array.from(map.values())
-        })
+      if (remoteData.notes) {
+        setNotes(remoteData.notes || [])
       }
-      if (remoteData.history?.length) {
-        setReadingHistory(prev => {
-          const map = new Map()
-          prev.forEach(h => map.set(h.workId, h))
-          remoteData.history.forEach(h => { map.set(h.workId, h) })
-          return Array.from(map.values()).sort((a, b) =>
-            new Date(b.readAt).getTime() - new Date(a.readAt).getTime())
-        })
+      if (remoteData.history) {
+        setReadingHistory(remoteData.history.length
+          ? remoteData.history.sort((a, b) => new Date(b.readAt).getTime() - new Date(a.readAt).getTime())
+          : [])
       }
-      if (remoteData.discussions?.length) {
-        setDiscussions(prev => {
-          const map = new Map()
-          prev.forEach(d => map.set(d.id, d))
-          remoteData.discussions.forEach(d => { map.set(d.id, d) })
-          return Array.from(map.values()).sort((a, b) =>
-            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-        })
+      if (remoteData.discussions) {
+        setDiscussions(remoteData.discussions.length
+          ? remoteData.discussions.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+          : [])
       }
       if (remoteData.readingProgress) {
-        setReadingProgress(prev => ({ ...remoteData.readingProgress, ...prev }))
+        setReadingProgress(remoteData.readingProgress)
       }
       if (remoteData.tagMeta) {
-        setTagMeta(prev => ({ ...prev, ...remoteData.tagMeta }))
+        setTagMeta(remoteData.tagMeta)
       }
       if (remoteData.adminWorks) {
         try {
