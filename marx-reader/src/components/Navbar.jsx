@@ -266,7 +266,7 @@ export default function Navbar() {
                 <Button onClick={handleSyncRefresh}
                   startIcon={<SyncIcon />}
                   variant="outlined" sx={{ fontFamily: '"Noto Serif SC", serif', borderColor: '#1976D2', color: '#1976D2' }}>手动同步</Button>
-                <Button onClick={() => { setSyncToken(''); setLocalStatus('disabled') }}
+                <Button onClick={() => { gistSync.disableSync(); setSyncToken(''); setLocalStatus('disabled') }}
                   variant="outlined" color="error" sx={{ fontFamily: '"Noto Serif SC", serif' }}>修改设置</Button>
                 <Button onClick={() => setSyncOpen(false)} sx={{ fontFamily: '"Noto Serif SC", serif', ml: 'auto' }}>关闭</Button>
               </Box>
