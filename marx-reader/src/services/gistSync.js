@@ -55,14 +55,14 @@ export async function setupSync(token) {
   const existing = loadConfig() || {}
   if (existing.token === token && existing.gistId) {
     console.log('[GistSync] reusing existing config, gistId:', existing.gistId?.slice(-8))
-    return existing
+    return { ...existing, isNew: false }
   }
   let gistId = null
   let lastSyncedAt = null
-  let matchedGists = []
+  let isNew = false
   try {
     const gists = await githubApi(token, '/gists?per_page=100&sort=updated&direction=desc')
-    matchedGists = gists.filter(g =>
+    const matchedGists = gists.filter(g =>
       g.description === '马克思主义经典读书馆 - 用户数据同步' &&
       g.files?.[SYNC_FILENAME]
     )
@@ -88,6 +88,7 @@ export async function setupSync(token) {
         }),
       })
       gistId = gist.id
+      isNew = true
       console.log('[GistSync] created gist:', gistId?.slice(-8))
     } catch (e) {
       console.warn('[GistSync] create failed:', e.message)
@@ -96,7 +97,7 @@ export async function setupSync(token) {
 
   const config = { token, gistId, lastSyncedAt }
   saveConfig(config)
-  return config
+  return { ...config, isNew }
 }
 
 export async function disableSync() {

@@ -101,10 +101,14 @@ function DesktopSidebar() {
         setSyncChecking(false)
         return
       }
-      await gistSync.setupSync(syncToken.trim())
+      const result = await gistSync.setupSync(syncToken.trim())
       setLocalStatus('syncing')
-      await syncPullAndMerge()
-      setLocalStatus('synced')
+      if (result.isNew) {
+        setLocalStatus('synced')
+      } else {
+        await syncPullAndMerge()
+        setLocalStatus('synced')
+      }
     } catch (e) {
       setSyncError(e.message || '连接失败')
     }
