@@ -59,23 +59,41 @@ export async function setupSync(token) {
   }
   let gistId = null
   let lastSyncedAt = null
+  let matchedGists = []
   try {
     const gists = await githubApi(token, '/gists?per_page=100&sort=updated&direction=desc')
-    const matches = gists.filter(g =>
+    matchedGists = gists.filter(g =>
       g.description === '马克思主义经典读书馆 - 用户数据同步' &&
       g.files?.[SYNC_FILENAME]
     )
-    if (matches.length > 0) {
-      matches.sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at))
-      gistId = matches[0].id
+    if (matchedGists.length > 0) {
+      matchedGists.sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at))
+      gistId = matchedGists[0].id
       lastSyncedAt = existing.lastSyncedAt
-      console.log('[GistSync] found', matches.length, 'gists, using latest:', gistId?.slice(-8))
-    } else {
-      console.log('[GistSync] no existing gist found among', gists.length, 'gists')
+      console.log('[GistSync] found', matchedGists.length, 'gists, using latest:', gistId?.slice(-8))
     }
   } catch (e) {
     console.warn('[GistSync] search failed:', e.message)
   }
+
+  if (!gistId) {
+    try {
+      console.log('[GistSync] no gist found, creating new one')
+      const gist = await githubApi(token, '/gists', {
+        method: 'POST',
+        body: JSON.stringify({
+          description: '马克思主义经典读书馆 - 用户数据同步',
+          public: false,
+          files: { [SYNC_FILENAME]: { content: '{}' } },
+        }),
+      })
+      gistId = gist.id
+      console.log('[GistSync] created gist:', gistId?.slice(-8))
+    } catch (e) {
+      console.warn('[GistSync] create failed:', e.message)
+    }
+  }
+
   const config = { token, gistId, lastSyncedAt }
   saveConfig(config)
   return config
