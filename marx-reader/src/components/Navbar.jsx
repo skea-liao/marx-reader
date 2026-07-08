@@ -262,13 +262,15 @@ export default function Navbar() {
                   </Typography>
                 )}
               </Box>
-              <Box sx={{ display: 'flex', gap: 1 }}>
+              <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
                 <Button onClick={handleSyncRefresh}
                   startIcon={<SyncIcon />}
                   variant="outlined" sx={{ fontFamily: '"Noto Serif SC", serif', borderColor: '#1976D2', color: '#1976D2' }}>手动同步</Button>
                 <Button onClick={() => { gistSync.disableSync(); setSyncToken(''); setLocalStatus('disabled') }}
                   variant="outlined" color="error" sx={{ fontFamily: '"Noto Serif SC", serif' }}>修改设置</Button>
-                <Button onClick={() => setSyncOpen(false)} sx={{ fontFamily: '"Noto Serif SC", serif', ml: 'auto' }}>关闭</Button>
+                <Button onClick={() => { if (window.confirm('确定清空所有本地数据和云端数据？此操作不可撤销。')) { const keys = ['marx-annotations','marx-bookmarks','marx-notes','marx-reading-history','marx-discussions','marx-reading-progress','marx-tag-meta','marx-admin-works']; keys.forEach(k => localStorage.removeItem(k)); gistSync.disableSync(); window.location.reload() } }}
+                  variant="outlined" sx={{ fontFamily: '"Noto Serif SC", serif', color: '#C41E3A', borderColor: '#C41E3A' }}>重置数据</Button>
+                <Button onClick={() => setSyncOpen(false)} sx={{ fontFamily: '"Noto Serif SC", serif' }}>关闭</Button>
               </Box>
             </>
           ) : (
