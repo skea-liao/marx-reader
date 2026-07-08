@@ -367,12 +367,18 @@ function DesktopSidebar() {
             <Alert severity="info" sx={{ fontFamily: '"Noto Serif SC", serif', mb: 2 }}>
               同步状态异常，请检查网络或重新设置
             </Alert>
-            <Box sx={{ display: 'flex', gap: 1 }}>
-              <Button onClick={handleSyncRefresh} disabled={localStatus === 'syncing'}
+            <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+              <Button onClick={handleSyncRefresh}
                 startIcon={<SyncIcon />}
-                variant="outlined" sx={{ fontFamily: '"Noto Serif SC", serif', borderColor: '#1976D2', color: '#1976D2' }}>重试</Button>
-              <Button onClick={handleSyncDisable} variant="outlined" color="error" sx={{ fontFamily: '"Noto Serif SC", serif' }}>关闭同步</Button>
-              <Button onClick={() => setSyncOpen(false)} sx={{ fontFamily: '"Noto Serif SC", serif', ml: 'auto' }}>关闭</Button>
+                variant="outlined" sx={{ fontFamily: '"Noto Serif SC", serif', borderColor: '#1976D2', color: '#1976D2' }}>手动同步</Button>
+              <Button onClick={handleSyncDisable}
+                variant="outlined" color="error" sx={{ fontFamily: '"Noto Serif SC", serif' }}>修改设置</Button>
+              <Button onClick={() => { if (window.confirm('确定清空所有本地数据和云端数据？此操作不可撤销。')) { const keys = ['marx-annotations','marx-bookmarks','marx-notes','marx-reading-history','marx-discussions','marx-reading-progress','marx-tag-meta','marx-admin-works']; keys.forEach(k => localStorage.removeItem(k)); gistSync.disableSync(); window.location.reload() } }}
+                variant="outlined" sx={{ fontFamily: '"Noto Serif SC", serif', color: '#C41E3A', borderColor: '#C41E3A' }}>重置数据</Button>
+              <Button onClick={() => setSyncOpen(false)}
+                sx={{ fontFamily: '"Noto Serif SC", serif' }}>
+                关闭
+              </Button>
             </Box>
           </>
         )}
