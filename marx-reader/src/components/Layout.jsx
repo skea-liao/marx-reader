@@ -1,6 +1,6 @@
 import React from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { List, ListItemButton, ListItemIcon, ListItemText, Box, Typography, Avatar, Divider, Dialog, DialogTitle, DialogContent, DialogContentText, TextField, DialogActions, Button, CircularProgress, Alert } from '@mui/material'
+import { List, ListItemButton, ListItemIcon, ListItemText, Box, Typography, Avatar, Divider, Dialog, DialogTitle, DialogContent, DialogContentText, TextField, DialogActions, Button, CircularProgress, Alert, IconButton } from '@mui/material'
 import HomeIcon from '@mui/icons-material/Home'
 import LibraryBooksIcon from '@mui/icons-material/LibraryBooks'
 import NotesIcon from '@mui/icons-material/Notes'
@@ -42,6 +42,24 @@ function DesktopSidebar() {
   const [syncChecking, setSyncChecking] = React.useState(false)
   const [syncError, setSyncError] = React.useState('')
   const [localStatus, setLocalStatus] = React.useState(gistSyncStatus)
+  const [lastPullInfo, setLastPullInfo] = React.useState(() => {
+    const c = gistSync.getSyncConfig()
+    return c?.lastSyncedAt ? new Date(c.lastSyncedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : null
+  })
+
+  const handleQuickPull = async () => {
+    setLocalStatus('syncing')
+    try {
+      await syncPullAndMerge()
+      setLocalStatus('synced')
+      const c = gistSync.getSyncConfig()
+      if (c?.lastSyncedAt) {
+        setLastPullInfo(new Date(c.lastSyncedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }))
+      }
+    } catch {
+      setLocalStatus('error')
+    }
+  }
 
   const handlePwSubmit = () => {
     if (pwInput === 'admin') {
@@ -217,18 +235,28 @@ function DesktopSidebar() {
       </List>
 
       <Box sx={{ p: 1.5, borderTop: '1px solid rgba(212,168,67,0.2)' }}>
-        <ListItemButton onClick={handleSyncOpen}
-          sx={{ borderRadius: 1, mb: 0.5, '&:hover': { bgcolor: 'rgba(33,150,243,0.3)' } }}>
-          <ListItemIcon sx={{ color: localStatus === 'synced' ? '#4CAF50' : localStatus === 'disabled' ? 'rgba(255,255,255,0.3)' : '#FFC107', minWidth: 36 }}>
-            {localStatus === 'syncing' ? <SyncIcon sx={{ animation: 'spin 1s linear infinite' }} /> : <CloudIcon />}
-          </ListItemIcon>
-          <ListItemText
-            primary={localStatus === 'synced' ? '已同步' : localStatus === 'syncing' ? '同步中...' : localStatus === 'pending' ? '待同步' : '云同步'}
-            sx={{ '& .MuiListItemText-primary': {
-              fontFamily: '"Noto Serif SC", serif', fontSize: 12,
-              color: localStatus === 'synced' ? '#4CAF50' : localStatus === 'disabled' ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.55)',
-            }}} />
-        </ListItemButton>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
+          <ListItemButton onClick={handleQuickPull}
+            disabled={localStatus === 'disabled' || localStatus === 'syncing'}
+            sx={{ flex: 1, borderRadius: 1, '&:hover': { bgcolor: 'rgba(33,150,243,0.3)' } }}>
+            <ListItemIcon sx={{ color: localStatus === 'synced' ? '#4CAF50' : localStatus === 'disabled' ? 'rgba(255,255,255,0.3)' : '#FFC107', minWidth: 36 }}>
+              {localStatus === 'syncing' ? <SyncIcon sx={{ animation: 'spin 1s linear infinite' }} /> : <CloudIcon />}
+            </ListItemIcon>
+            <ListItemText
+              primary={localStatus === 'synced' ? '已同步' : localStatus === 'syncing' ? '同步中...' : localStatus === 'pending' ? '待同步' : localStatus === 'error' ? '同步失败' : '云同步'}
+              secondary={lastPullInfo ? `上次: ${lastPullInfo}` : null}
+              sx={{ '& .MuiListItemText-primary': {
+                fontFamily: '"Noto Serif SC", serif', fontSize: 12,
+                color: localStatus === 'synced' ? '#4CAF50' : localStatus === 'disabled' ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.55)',
+              }, '& .MuiListItemText-secondary': {
+                fontFamily: '"Noto Serif SC", serif', fontSize: 10, color: 'rgba(255,255,255,0.3)',
+              }}} />
+          </ListItemButton>
+          <IconButton size="small" onClick={handleSyncOpen}
+            sx={{ color: 'rgba(255,255,255,0.4)', '&:hover': { color: '#D4A843' } }}>
+            <SettingsIcon fontSize="small" />
+          </IconButton>
+        </Box>
         {currentUser ? (
           <ListItemButton onClick={() => { logout(); navigate('/') }}
             sx={{ borderRadius: 1, '&:hover': { bgcolor: 'rgba(196,30,58,0.4)' } }}>
@@ -310,6 +338,14 @@ function DesktopSidebar() {
             <Alert severity="success" icon={false} sx={{ fontFamily: '"Noto Serif SC", serif', mb: 2, display: 'flex', alignItems: 'center' }}>
               数据已通过 GitHub Gist 自动同步。每次操作后自动保存，打开页面自动拉取。
             </Alert>
+            <Box sx={{ mb: 2 }}>
+              <Typography variant="caption" sx={{ fontFamily: '"Noto Serif SC", serif', color: '#2C1810', opacity: 0.6, display: 'block' }}>
+                Gist ID: {gistSync.getSyncConfig()?.gistId?.slice(-8) || '未知'}
+              </Typography>
+              <Typography variant="caption" sx={{ fontFamily: '"Noto Serif SC", serif', color: '#2C1810', opacity: 0.6, display: 'block' }}>
+                上次同步: {lastPullInfo || '从未'}
+              </Typography>
+            </Box>
             <Box sx={{ display: 'flex', gap: 1 }}>
               <Button onClick={handleSyncRefresh}
                 startIcon={<SyncIcon />}
