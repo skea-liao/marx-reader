@@ -48,6 +48,26 @@ export default function Navbar() {
   const [syncChecking, setSyncChecking] = useState(false)
   const [syncError, setSyncError] = useState('')
   const [localStatus, setLocalStatus] = useState(gistSyncStatus)
+  const [localSyncError, setLocalSyncError] = useState('')
+
+  const handleQuickPull = async () => {
+    const config = gistSync.getSyncConfig()
+    if (!config?.token) {
+      setLocalStatus('disabled')
+      setSyncOpen(true)
+      return
+    }
+    if (localStatus === 'syncing') return
+    setLocalStatus('syncing')
+    setLocalSyncError('')
+    try {
+      await syncPullAndMerge()
+      setLocalStatus('synced')
+    } catch (e) {
+      setLocalSyncError(e.message || '同步失败')
+      setLocalStatus('error')
+    }
+  }
 
   const handleProfileOpen = () => {
     setNameInput(currentUser?.nickname || '')
@@ -163,9 +183,18 @@ export default function Navbar() {
 
           {currentUser ? (
             <>
-              <IconButton color="inherit" onClick={handleSyncOpen} title="云同步"
+              <IconButton color="inherit" onClick={handleQuickPull} title="拉取同步"
+                disabled={localStatus === 'syncing'}
                 sx={{ mr: 0.5 }}>
-                <SyncIcon sx={{ color: localStatus === 'synced' ? '#4CAF50' : 'rgba(255,255,255,0.7)', fontSize: 22 }} />
+                <SyncIcon sx={{
+                  color: localStatus === 'synced' ? '#4CAF50' : localStatus === 'error' ? '#ff6b6b' : 'rgba(255,255,255,0.7)',
+                  fontSize: 22,
+                  ...(localStatus === 'syncing' ? { animation: 'spin 1s linear infinite' } : {}),
+                }} />
+              </IconButton>
+              <IconButton color="inherit" onClick={handleSyncOpen} title="同步设置"
+                sx={{ mr: 0.5, p: 0.5 }}>
+                <SettingsIcon sx={{ fontSize: 16, color: 'rgba(255,255,255,0.4)' }} />
               </IconButton>
               <IconButton color="inherit" onClick={(e) => setAnchorEl(e.currentTarget)}>
                 <Avatar sx={{ bgcolor: '#D4A843', width: 32, height: 32, fontSize: 14, fontFamily: '"Noto Serif SC", serif' }}>
@@ -223,6 +252,16 @@ export default function Navbar() {
               <Alert severity="success" icon={false} sx={{ fontFamily: '"Noto Serif SC", serif', mb: 2, display: 'flex', alignItems: 'center' }}>
                 数据已通过 GitHub Gist 自动同步。每次操作后自动保存，打开页面自动拉取。
               </Alert>
+              <Box sx={{ mb: 2 }}>
+                <Typography variant="caption" sx={{ fontFamily: '"Noto Serif SC", serif', color: '#2C1810', opacity: 0.6, display: 'block' }}>
+                  Gist ID: {gistSync.getSyncConfig()?.gistId?.slice(-8) || '未知'}
+                </Typography>
+                {localSyncError && (
+                  <Typography variant="caption" sx={{ fontFamily: '"Noto Serif SC", serif', color: '#C41E3A', display: 'block', mt: 0.5 }}>
+                    {localSyncError}
+                  </Typography>
+                )}
+              </Box>
               <Box sx={{ display: 'flex', gap: 1 }}>
                 <Button onClick={handleSyncRefresh}
                   startIcon={<SyncIcon />}
