@@ -106,6 +106,7 @@ export default function Read() {
   const bookmarked = isBookmarked(id)
   const contentRef = useRef(null)
   const searchInputRef = useRef(null)
+  const popoverTextareaRef = useRef(null)
 
   const iconColor = darkMode ? '#aaa' : '#2C1810'
   const goldColor = '#D4A843'
@@ -451,6 +452,12 @@ export default function Read() {
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [showPopover, handleClosePopover])
+
+  useEffect(() => {
+    if (showPopover) {
+      setTimeout(() => popoverTextareaRef.current?.focus({ preventScroll: true }), 50)
+    }
+  }, [showPopover])
 
   const handleAddNote = () => {
     if (!noteText.trim() || !work) return
@@ -960,9 +967,8 @@ export default function Read() {
                 })}
               </div>
 
-              <textarea value={popComment} onChange={e => setPopComment(e.target.value)}
+              <textarea ref={popoverTextareaRef} value={popComment} onChange={e => setPopComment(e.target.value)}
                 placeholder="写下你的批注..."
-                autoFocus
                 rows={3}
                 style={{ width: '100%', padding: 8, fontFamily: '"Noto Sans SC", sans-serif', fontSize: 14, border: '1px solid #E8DDD0', borderRadius: 4, resize: 'vertical', outline: 'none' }}
                 onFocus={e => e.target.style.borderColor = '#C41E3A'}
