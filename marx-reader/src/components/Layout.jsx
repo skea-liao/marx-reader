@@ -104,6 +104,7 @@ function DesktopSidebar() {
       const result = await gistSync.setupSync(syncToken.trim())
       setLocalStatus('syncing')
       if (result.isNew) {
+        await gistSync.pushFullData()
         setLocalStatus('synced')
       } else {
         await syncPullAndMerge()

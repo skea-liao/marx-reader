@@ -170,6 +170,28 @@ export async function pushToGist(data) {
   return true
 }
 
+export async function pushFullData() {
+  const config = loadConfig()
+  if (!config?.token) return false
+  try {
+    const data = {
+      annotations: JSON.parse(localStorage.getItem('marx-annotations') || '[]'),
+      bookmarks: JSON.parse(localStorage.getItem('marx-bookmarks') || '[]'),
+      notes: JSON.parse(localStorage.getItem('marx-notes') || '[]'),
+      history: JSON.parse(localStorage.getItem('marx-reading-history') || '[]'),
+      discussions: JSON.parse(localStorage.getItem('marx-discussions') || '[]'),
+      readingProgress: JSON.parse(localStorage.getItem('marx-reading-progress') || '[]'),
+      tagMeta: JSON.parse(localStorage.getItem('marx-tag-meta') || '[]'),
+      adminWorks: localStorage.getItem('marx-admin-works') || '',
+    }
+    console.log('[GistSync] pushing full localStorage data to gist')
+    return await pushToGist(data)
+  } catch (e) {
+    console.warn('[GistSync] pushFullData failed:', e.message)
+    return false
+  }
+}
+
 export async function checkToken(token) {
   try {
     await githubApi(token, '/gists?per_page=1')
