@@ -61,14 +61,15 @@ export async function setupSync(token) {
   let lastSyncedAt = null
   try {
     const gists = await githubApi(token, '/gists?per_page=100')
-    const found = gists.find(g =>
+    const matches = gists.filter(g =>
       g.description === '马克思主义经典读书馆 - 用户数据同步' &&
       g.files?.[SYNC_FILENAME]
     )
-    if (found) {
-      gistId = found.id
+    if (matches.length > 0) {
+      matches.sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at))
+      gistId = matches[0].id
       lastSyncedAt = existing.lastSyncedAt
-      console.log('[GistSync] found existing gist:', gistId?.slice(-8), 'total gists:', gists.length)
+      console.log('[GistSync] found', matches.length, 'gists, using latest:', gistId?.slice(-8))
     } else {
       console.log('[GistSync] no existing gist found among', gists.length, 'gists')
     }
