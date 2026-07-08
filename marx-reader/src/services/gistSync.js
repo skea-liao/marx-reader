@@ -60,7 +60,7 @@ export async function setupSync(token) {
   let gistId = null
   let lastSyncedAt = null
   try {
-    const gists = await githubApi(token, '/gists?per_page=100')
+    const gists = await githubApi(token, '/gists?per_page=100&sort=updated&direction=desc')
     const matches = gists.filter(g =>
       g.description === '马克思主义经典读书馆 - 用户数据同步' &&
       g.files?.[SYNC_FILENAME]
