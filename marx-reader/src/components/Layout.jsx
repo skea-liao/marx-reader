@@ -29,7 +29,7 @@ const navItems = [
 ]
 
 function DesktopSidebar() {
-  const { displayName, gistSyncStatus, syncPullAndMerge } = useApp()
+  const { displayName, gistSyncStatus, gistSyncError, syncPullAndMerge } = useApp()
   const { currentUser, logout } = useAuth()
   const { adminMode, setAdminMode } = useAdmin()
   const location = useLocation()
@@ -244,12 +244,12 @@ function DesktopSidebar() {
             </ListItemIcon>
             <ListItemText
               primary={localStatus === 'synced' ? '已同步' : localStatus === 'syncing' ? '同步中...' : localStatus === 'pending' ? '待同步' : localStatus === 'error' ? '同步失败' : '云同步'}
-              secondary={lastPullInfo ? `上次: ${lastPullInfo}` : null}
+              secondary={gistSyncError || (lastPullInfo ? `上次: ${lastPullInfo}` : null)}
               sx={{ '& .MuiListItemText-primary': {
                 fontFamily: '"Noto Serif SC", serif', fontSize: 12,
                 color: localStatus === 'synced' ? '#4CAF50' : localStatus === 'disabled' ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.55)',
               }, '& .MuiListItemText-secondary': {
-                fontFamily: '"Noto Serif SC", serif', fontSize: 10, color: 'rgba(255,255,255,0.3)',
+                fontFamily: '"Noto Serif SC", serif', fontSize: 10, color: gistSyncError ? '#ff6b6b' : 'rgba(255,255,255,0.3)',
               }}} />
           </ListItemButton>
           <IconButton size="small" onClick={handleSyncOpen}

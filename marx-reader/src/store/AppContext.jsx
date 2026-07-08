@@ -365,6 +365,7 @@ export function AppProvider({ children }) {
     const config = gistSync.getSyncConfig()
     return config?.gistId ? 'synced' : config?.token ? 'pending' : 'disabled'
   })
+  const [gistSyncError, setGistSyncError] = useState('')
 
   const collectSyncData = useCallback(() => {
     let adminWorks = ''
@@ -393,11 +394,14 @@ export function AppProvider({ children }) {
     }
     try {
       setGistSyncStatus('syncing')
+      setGistSyncError('')
       await gistSync.pushToGist(collectSyncData())
       lastSyncedRef.current = Date.now()
       setGistSyncStatus('synced')
     } catch (e) {
       console.warn('Gist push failed:', e)
+      setGistSyncError(e.message || '同步失败')
+      setGistSyncStatus('error')
     }
   }, [collectSyncData])
 
@@ -474,8 +478,10 @@ export function AppProvider({ children }) {
       }
       lastSyncedRef.current = Date.now()
       setGistSyncStatus('synced')
+      setGistSyncError('')
     } catch (e) {
       console.warn('Gist pull failed:', e)
+      setGistSyncError(e.message || '同步失败')
     }
   }, [setAnnotations, setBookmarks, setNotes, setReadingHistory, setDiscussions, setReadingProgress, setTagMeta])
 
@@ -544,7 +550,7 @@ export function AppProvider({ children }) {
     readingHistory, addToHistory, removeHistoryEntry,
     discussions, addDiscussion, addReply, removeDiscussion, removeDiscussionReply,
     exportAnnotations, importAnnotations,
-    syncPullAndMerge, gistSyncStatus,
+    syncPullAndMerge, gistSyncStatus, gistSyncError,
     readingProgress, setReadingProgress,
     tagMeta, updateTagMeta, renameTag, deleteTagMeta,
     getAnnotationTrash, restoreAnnotationTrash, purgeAnnotationTrash,
@@ -561,7 +567,7 @@ export function AppProvider({ children }) {
     readingHistory, addToHistory, removeHistoryEntry,
     discussions, addDiscussion, addReply, removeDiscussion, removeDiscussionReply,
     exportAnnotations, importAnnotations,
-    syncPullAndMerge, gistSyncStatus,
+    syncPullAndMerge, gistSyncStatus, gistSyncError,
     readingProgress, setReadingProgress,
     tagMeta, updateTagMeta, renameTag, deleteTagMeta,
     getAnnotationTrash, restoreAnnotationTrash, purgeAnnotationTrash,

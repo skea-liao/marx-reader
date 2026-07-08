@@ -54,6 +54,7 @@ export function getSyncConfig() {
 export async function setupSync(token) {
   const existing = loadConfig() || {}
   if (existing.token === token && existing.gistId) {
+    console.log('[GistSync] reusing existing config, gistId:', existing.gistId?.slice(-8))
     return existing
   }
   let gistId = null
@@ -67,8 +68,13 @@ export async function setupSync(token) {
     if (found) {
       gistId = found.id
       lastSyncedAt = existing.lastSyncedAt
+      console.log('[GistSync] found existing gist:', gistId?.slice(-8), 'total gists:', gists.length)
+    } else {
+      console.log('[GistSync] no existing gist found among', gists.length, 'gists')
     }
-  } catch {}
+  } catch (e) {
+    console.warn('[GistSync] search failed:', e.message)
+  }
   const config = { token, gistId, lastSyncedAt }
   saveConfig(config)
   return config
@@ -80,29 +86,42 @@ export async function disableSync() {
 
 export async function pullFromGist() {
   const config = loadConfig()
-  if (!config?.token || !config?.gistId) return null
+  if (!config?.token || !config?.gistId) {
+    console.log('[GistSync] pull skipped: no token or gistId')
+    return null
+  }
 
+  console.log('[GistSync] pulling from gist:', config.gistId?.slice(-8))
   const gist = await githubApi(config.token, `/gists/${config.gistId}`)
   const file = gist.files?.[SYNC_FILENAME]
-  if (!file?.content) return null
+  if (!file?.content) {
+    console.log('[GistSync] no content in gist file')
+    return null
+  }
 
   try {
     const data = JSON.parse(file.content)
     config.lastSyncedAt = new Date().toISOString()
     saveConfig(config)
+    console.log('[GistSync] pull success, data size:', file.content.length)
     return data
-  } catch {
+  } catch (e) {
+    console.warn('[GistSync] parse error:', e.message)
     return null
   }
 }
 
 export async function pushToGist(data) {
   const config = loadConfig()
-  if (!config?.token) return false
+  if (!config?.token) {
+    console.log('[GistSync] push skipped: no token')
+    return false
+  }
 
   const content = JSON.stringify(data, null, 2)
 
   if (!config.gistId) {
+    console.log('[GistSync] creating new gist')
     const gist = await githubApi(config.token, '/gists', {
       method: 'POST',
       body: JSON.stringify({
@@ -114,9 +133,11 @@ export async function pushToGist(data) {
     config.gistId = gist.id
     config.lastSyncedAt = new Date().toISOString()
     saveConfig(config)
+    console.log('[GistSync] created gist:', gist.id?.slice(-8))
     return true
   }
 
+  console.log('[GistSync] pushing to gist:', config.gistId?.slice(-8))
   await githubApi(config.token, `/gists/${config.gistId}`, {
     method: 'PATCH',
     body: JSON.stringify({
@@ -125,6 +146,7 @@ export async function pushToGist(data) {
   })
   config.lastSyncedAt = new Date().toISOString()
   saveConfig(config)
+  console.log('[GistSync] push success, data size:', content.length)
   return true
 }
 
