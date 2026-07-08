@@ -4,7 +4,7 @@ const SYNC_FILENAME = 'marx-reader-data.json'
 function migrateLegacyToken(config) {
   const envToken = import.meta.env?.VITE_GIST_TOKEN
   if (envToken && config?.token && config.token !== envToken) {
-    return { ...config, token: envToken }
+    return { token: envToken, gistId: null, lastSyncedAt: null }
   }
   if (envToken && !config?.token) {
     return { ...config || {}, token: envToken }
